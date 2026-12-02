@@ -4,7 +4,7 @@ const [,, mode, outDir] = process.argv;
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 540, height: 960 }, deviceScaleFactor: mode === 'preview' ? 1 : 2 });
   p.on('pageerror', e => console.error('PAGEERR', e.message));
-  await p.goto(''file://' + require('path').resolve(__dirname, 'addon_tutorial.html') + '?capture'');
+  await p.goto('file://' + require('path').resolve(__dirname, 'addon_tutorial.html') + '?capture');
   await p.evaluate(() => window.__ready);
   const D = await p.evaluate(() => window.DURATION);
   const fps = 30;
