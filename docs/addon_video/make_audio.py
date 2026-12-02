@@ -3,7 +3,8 @@ Timings match the timeline in addon_tutorial.html. Output: 48 kHz stereo WAV."""
 import sys, wave
 import numpy as np
 
-SR, DUR = 48000, 28.0
+SR, DUR = 48000, 41.2
+OFF = 13.2   # manual (method 2) section offset
 N = int(SR * DUR)
 rng = np.random.default_rng(7)
 L = np.zeros(N); R = np.zeros(N)
@@ -45,7 +46,7 @@ L += pad; R += pad
 step = bar / 8
 for k in range(int(DUR / step)):
     t0 = k * step
-    if t0 < 2.4 or t0 > 25.2: continue
+    if t0 < 2.4 or t0 > 25.2 + OFF: continue
     ch = chords[int(t0 // bar) % 4]; m = ch[[1, 2, 3, 4, 3, 2, 4, 3][k % 8]] + 12
     n = int(0.9 * SR); tt = np.arange(n) / SR
     s = (np.sin(2 * np.pi * f(m) * tt) + 0.3 * np.sin(2 * np.pi * 2 * f(m) * tt)) * np.exp(-tt * 6)
@@ -69,17 +70,25 @@ def bell(m, d=1.6):
     n = int(d * SR); tt = np.arange(n) / SR
     return (np.sin(2 * np.pi * f(m) * tt) + 0.4 * np.sin(2 * np.pi * 2.76 * f(m) * tt) * np.exp(-tt * 4)) * np.exp(-tt * 3)
 
-for t in [4.4, 7.4, 10.1, 12.8, 15.0, 19.5, 22.2]:
+# method 1 (OLibrary deep link)
+for t in [6.1, 8.5, 11.7]:
     add(click(), t, 0.22)
-for t, g in [(2.05, 0.10), (4.6, 0.07), (7.55, 0.09), (10.3, 0.06), (13.0, 0.06), (19.55, 0.06), (22.35, 0.06), (24.85, 0.10)]:
+for t, g in [(2.05, 0.10), (6.25, 0.06), (9.15, 0.10), (9.8, 0.06), (13.4, 0.10)]:
     add(whoosh(), t, g)
-url_len = 33
+for k, m in enumerate([84, 88, 91]):
+    add(bell(m), 12.0 + k * 0.08, 0.05)
+# method 2 (manual, shifted by OFF)
+for t in [4.4, 7.4, 10.1, 12.8, 15.0, 19.5, 22.2]:
+    add(click(), t + OFF, 0.22)
+for t, g in [(4.6, 0.07), (7.55, 0.09), (10.3, 0.06), (13.0, 0.06), (19.55, 0.06), (22.35, 0.06), (24.85, 0.10)]:
+    add(whoosh(), t + OFF, g)
+url_len = 36
 for c in range(url_len):
-    add(key(), 15.4 + (18.1 - 15.4) * c / url_len + rng.uniform(0, 0.02), 0.07, pan=rng.uniform(-0.2, 0.2))
+    add(key(), OFF + 15.4 + (18.1 - 15.4) * c / url_len + rng.uniform(0, 0.02), 0.07, pan=rng.uniform(-0.2, 0.2))
 for k, m in enumerate([84, 88, 91, 96]):           # success chime
-    add(bell(m), 19.9 + k * 0.08, 0.06)
+    add(bell(m), OFF + 19.9 + k * 0.08, 0.06)
 for k, m in enumerate([72, 79, 84]):               # outro chime
-    add(bell(m, 2.5), 25.05 + k * 0.12, 0.07)
+    add(bell(m, 2.5), OFF + 25.05 + k * 0.12, 0.07)
 
 mix = np.stack([L, R], 1)
 mix /= max(1e-9, np.abs(mix).max()) / 0.85

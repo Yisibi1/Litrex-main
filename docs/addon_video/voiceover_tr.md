@@ -1,21 +1,29 @@
 # Litrex – Eklenti Ekleme Videosu: Seslendirme Metni (TR)
 
-ElevenLabs (veya başka bir TTS) için hazırlanmış metin. Her satır videodaki
-zaman aralığına sığacak uzunluktadır. Önerilen ayarlar: model
-`eleven_multilingual_v2`, sakin ve sıcak bir anlatıcı sesi, stability ≈ 0.5,
-similarity ≈ 0.75, style ≈ 0.2.
+Video 41,2 saniyedir ve iki yöntem gösterir:
+1. **OLibrary ile tek dokunuş**: `olib://addon?url=…` derin bağlantısı.
+2. **Ayarlar'dan manuel ekleme**: link uygulamaya yapıştırılır.
 
-| # | Başlangıç | Bitiş | Metin |
+ElevenLabs ayarları: ses **Esra – Turkish, Warm & Energetic** (`ZhrIHPNLdQmOQi3cbKBI`),
+model `eleven_v4`. ✅ ile işaretli satırlar ElevenLabs'ta zaten üretildi:
+[Litrex Eklenti Videosu – TR Seslendirme](https://elevenlabs.io/app/flows/foJF9zXuTpa7H0jRf67g).
+➕ ile işaretli satırlar yeni eklendi ve henüz üretilmedi.
+
+| # | Başlangıç | Metin | Durum |
 |---|-----------|-------|-------|
-| 1 | 0.3 s  | 2.6 s  | Litrex'e eklenti eklemek çok kolay. |
-| 2 | 2.8 s  | 5.5 s  | Önce alttaki profil sekmesine dokunun. |
-| 3 | 5.8 s  | 8.5 s  | Sağ üstteki ayarlar simgesine basın. |
-| 4 | 8.8 s  | 11.3 s | Ardından Eklentiler satırına dokunun. |
-| 5 | 11.5 s | 13.7 s | Yeşil artı butonuna basın. |
-| 6 | 14.0 s | 19.8 s | Şimdi eklentinin manifest linkini yapıştırın ve Kaydet'e basın. |
-| 7 | 20.4 s | 24.8 s | Hepsi bu kadar! Eklentiniz bağlandı, yeni kitaplar artık kütüphanenizde. |
-| 8 | 25.2 s | 27.8 s | Litrex ile keyifli okumalar! |
+| 1  | 0.3 s  | Litrex'e eklenti eklemek çok kolay. | ✅ |
+| 2  | 4.4 s  | OLibrary sitesini açın ve Uygulamaya Ekle'ye dokunun. | ➕ |
+| 3  | 7.1 s  | Ardından Eklentiyi Uygulamaya Ekle butonuna basın. | ➕ |
+| 4  | 10.1 s | Litrex açılır, Evet diyerek onaylayın. | ➕ |
+| 5  | 13.6 s | Ya da Ayarlar'dan ekleyin. | ➕ |
+| 6  | 16.0 s | Önce alttaki profil sekmesine dokunun. | ✅ |
+| 7  | 19.0 s | Sağ üstteki ayarlar simgesine basın. | ✅ |
+| 8  | 22.0 s | Ardından Eklentiler satırına dokunun. | ✅ |
+| 9  | 24.7 s | Yeşil artı butonuna basın. | ✅ |
+| 10 | 27.2 s | Şimdi eklentinin manifest linkini yapıştırın ve Kaydet'e basın. | ✅ |
+| 11 | 33.6 s | Hepsi bu kadar! Eklentiniz bağlandı, yeni kitaplar artık kütüphanenizde. | ✅ |
+| 12 | 38.7 s | Litrex ile keyifli okumalar! | ✅ |
 
-Her satırı ayrı bir MP3 olarak üretip `vo_1.mp3 … vo_8.mp3` adlarıyla bu
-klasöre koyduğunuzda, yukarıdaki başlangıç zamanlarına yerleştirilip müzik
-altına (ducking ile) karıştırılabilir.
+Her satırı ayrı bir MP3 olarak `vo_1.mp3 … vo_12.mp3` adıyla bu klasöre
+koyduğunuzda, yukarıdaki başlangıç zamanlarına yerleştirilip müzik altına
+(ducking ile) karıştırılabilir.
