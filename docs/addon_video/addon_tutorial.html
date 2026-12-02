@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Litrex Eklenti Ekleme</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 540px; height: 960px; overflow: hidden; background: #071a33; }
+  body { font-family: "Inter", "DejaVu Sans", sans-serif; -webkit-font-smoothing: antialiased; }
+  #stage { position: relative; width: 540px; height: 960px; overflow: hidden;
+    background: radial-gradient(120% 80% at 50% 0%, #0d3b73 0%, #071a33 60%, #040f20 100%); }
+  .glow { position: absolute; border-radius: 50%; filter: blur(60px); opacity: .45; }
+
+  /* Caption */
+  #caption { position: absolute; left: 0; right: 0; top: 46px; text-align: center; color: #fff; }
+  #stepBadge { display: inline-block; font-size: 13px; font-weight: 700; letter-spacing: .12em;
+    color: #8cc4ff; background: rgba(140,196,255,.12); border: 1px solid rgba(140,196,255,.3);
+    padding: 5px 12px; border-radius: 99px; margin-bottom: 12px; }
+  #capText { font-size: 26px; font-weight: 800; line-height: 1.2; padding: 0 30px; }
+  #progress { position: absolute; left: 120px; right: 120px; top: 180px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.12); }
+  #progressFill { height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg,#4da3ff,#36d399); }
+
+  /* Phone */
+  #phone { position: absolute; left: 105px; top: 212px; width: 330px; height: 680px; border-radius: 46px;
+    background: #111; padding: 12px; box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 0 0 2px #333; }
+  #screen { position: relative; width: 306px; height: 656px; border-radius: 36px; overflow: hidden; background: #fff; }
+  .notch { position: absolute; top: 8px; left: 50%; width: 80px; height: 22px; margin-left: -40px; background: #111; border-radius: 12px; z-index: 50; }
+  .statusbar { position: absolute; top: 0; left: 0; right: 0; height: 36px; z-index: 40; display: flex; justify-content: space-between;
+    align-items: center; padding: 6px 24px 0; font-size: 12px; font-weight: 700; }
+  .layer { position: absolute; inset: 0; }
+
+  /* Home */
+  .appbar-light { padding: 44px 16px 10px; display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 20px; color: #00519B; }
+  .brand img { width: 28px; height: 28px; border-radius: 8px; }
+  .slider { margin: 6px 16px 14px; height: 130px; border-radius: 16px; background: linear-gradient(135deg,#00519B,#2f86d6);
+    color: #fff; padding: 18px; position: relative; overflow: hidden; }
+  .slider b { font-size: 17px; display: block; margin-bottom: 6px; }
+  .slider span { font-size: 12px; opacity: .85; }
+  .sec-title { font-weight: 800; font-size: 15px; margin: 0 16px 10px; color: #1b1b1b; display: flex; justify-content: space-between; }
+  .sec-title small { color: #00519B; font-weight: 600; font-size: 12px; }
+  .books { display: flex; gap: 10px; padding: 0 16px; margin-bottom: 16px; }
+  .book { width: 78px; height: 112px; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,.15); position: relative; overflow: hidden; }
+  .book::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 12px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.6); }
+  .book::before { content: ""; position: absolute; left: 8px; right: 24px; bottom: 24px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.8); }
+
+  .bottomnav { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: #fff; border-top: 1px solid #eee;
+    display: flex; justify-content: space-around; align-items: center; padding-bottom: 8px; z-index: 20; }
+  .nav-i { width: 40px; height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #9aa3ad; }
+  .nav-i.active { color: #00519B; }
+  .nav-i .ln { width: 14px; height: 3px; border-radius: 2px; background: #00519B; margin-top: 3px; opacity: 0; }
+  .nav-i.active .ln { opacity: 1; }
+
+  /* Profile */
+  .prof-head { background: linear-gradient(160deg,#00519B,#0a6cc4); padding: 44px 16px 22px; color: #fff; border-radius: 0 0 26px 26px; }
+  .prof-top { display: flex; justify-content: space-between; align-items: center; }
+  .prof-top b { font-size: 22px; }
+  .gear { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+  .avatar-row { display: flex; align-items: center; gap: 14px; margin-top: 18px; }
+  .avatar { width: 58px; height: 58px; border-radius: 50%; background: #fff; color: #00519B; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 22px; }
+  .avatar-row div b { display: block; font-size: 17px; }
+  .avatar-row div span { font-size: 12px; opacity: .8; }
+  .stats { display: flex; justify-content: space-around; margin-top: 18px; background: rgba(255,255,255,.14); border-radius: 14px; padding: 10px 0; }
+  .stats div { text-align: center; font-size: 11px; opacity: .9; }
+  .stats div b { display: block; font-size: 16px; }
+  .menu { padding: 14px 14px 0; }
+  .menu-item { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 14px; background: #f5f8fc; margin-bottom: 8px; }
+  .mi-ic { width: 34px; height: 34px; border-radius: 10px; background: rgba(0,81,155,.1); color: #00519B; display: flex; align-items: center; justify-content: center; }
+  .menu-item b { font-size: 13px; display: block; color: #1b1b1b; }
+  .menu-item span { font-size: 11px; color: #8a929b; }
+
+  /* Settings */
+  .appbar-blue { background: #00519B; color: #fff; padding: 44px 14px 14px; display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 700; }
+  .addon-row { display: flex; align-items: center; padding: 14px 16px; gap: 14px; position: relative; }
+  .addon-ic { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+  .addon-row .txt { flex: 1; }
+  .addon-row .txt b { font-size: 15px; display: block; color: #1b1b1b; }
+  .addon-row .txt span { font-size: 12px; color: #8a929b; }
+  .pill { display: flex; align-items: center; gap: 4px; color: #fff; font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 20px; }
+  .set-item { display: flex; align-items: center; gap: 16px; padding: 13px 16px; border-top: 1px solid #eee; }
+  .set-item .txt { flex: 1; }
+  .set-item b { font-size: 14px; font-weight: 600; display: block; color: #1b1b1b; }
+  .set-item span { font-size: 11px; color: #8a929b; }
+  .hl { position: absolute; inset: 4px 6px; border-radius: 14px; border: 2px solid #36d399; box-shadow: 0 0 0 0 rgba(54,211,153,.5); opacity: 0; }
+
+  /* Dialogs */
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.45); opacity: 0; z-index: 25; }
+  .dialog { position: absolute; left: 18px; right: 18px; background: #fff; border-radius: 16px; padding: 20px 20px 10px; z-index: 30;
+    box-shadow: 0 20px 50px rgba(0,0,0,.35); opacity: 0; }
+  .dlg-title { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 17px; color: #1b1b1b; }
+  .dlg-body { font-size: 13px; color: #8a929b; margin: 14px 0 8px; line-height: 1.4; }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 6px; align-items: center; padding: 8px 0 6px; }
+  .btn-text { font-weight: 700; font-size: 14px; color: #00519B; padding: 8px 10px; border-radius: 8px; }
+  .btn-grey { font-size: 14px; color: #9a9a9a; padding: 8px 10px; }
+  .btn-fill { background: #00519B; color: #fff; font-weight: 700; font-size: 14px; padding: 9px 18px; border-radius: 12px; }
+  .plus { width: 30px; height: 30px; border-radius: 50%; background: #22a447; color: #fff; display: flex; align-items: center; justify-content: center; }
+  .field { border: 1.5px solid #c9ced4; border-radius: 12px; padding: 12px 12px; font-size: 12.5px; color: #b3b9c0; white-space: nowrap; overflow: hidden; position: relative; margin-top: 4px; }
+  .field.focus { border-color: #00519B; border-width: 2px; }
+  .field .val { color: #1b1b1b; }
+  .caret { display: inline-block; width: 1.5px; height: 15px; background: #00519B; vertical-align: -3px; margin-left: 1px; }
+  .url-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #1b1b1b; padding: 6px 0; }
+  .url-row .del { margin-left: auto; color: #e53935; }
+
+  .toast { position: absolute; left: 50%; bottom: 86px; transform: translateX(-50%); background: #323232; color: #fff; font-size: 12.5px;
+    padding: 10px 16px; border-radius: 22px; white-space: nowrap; z-index: 45; opacity: 0; display: flex; gap: 8px; align-items: center; }
+
+  /* Finger */
+  #finger { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; z-index: 100;
+    background: rgba(255,255,255,.55); border: 3px solid rgba(255,255,255,.95); box-shadow: 0 6px 20px rgba(0,0,0,.35); opacity: 0; }
+  #ripple { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; z-index: 99;
+    border: 3px solid #8cc4ff; opacity: 0; }
+
+  /* Title cards */
+  .card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; text-align: center; z-index: 200;
+    background: radial-gradient(120% 80% at 50% 30%, #0d3b73 0%, #071a33 65%, #040f20 100%); }
+  .card img { width: 120px; height: 120px; border-radius: 30px; box-shadow: 0 16px 50px rgba(77,163,255,.45); margin-bottom: 26px; background: #fff; }
+  .card h1 { font-size: 34px; font-weight: 900; line-height: 1.15; padding: 0 30px; }
+  .card p { margin-top: 14px; font-size: 16px; color: #a9c9ee; padding: 0 40px; line-height: 1.45; }
+  .card .tag { margin-top: 26px; font-size: 13px; letter-spacing: .14em; color: #36d399; font-weight: 700; }
+  #footer { position: absolute; bottom: 26px; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.55); font-size: 12px; letter-spacing: .14em; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="glow" style="width:300px;height:300px;left:-80px;top:380px;background:#1e6fd9"></div>
+  <div class="glow" style="width:260px;height:260px;right:-90px;top:640px;background:#0fa77a"></div>
+
+  <div id="caption"><div id="stepBadge">ADIM 1 / 5</div><div id="capText">Profil sekmesine dokunun</div></div>
+  <div id="progress"><div id="progressFill"></div></div>
+
+  <div id="phone"><div id="screen">
+    <div class="notch"></div>
+    <div class="statusbar" id="statusbar"><span>9:41</span><span>●●● 100%</span></div>
+
+    <!-- HOME -->
+    <div class="layer" id="home">
+      <div class="appbar-light">
+        <div class="brand"><img src="../../asset/ic_logo.png" alt="">Litrex</div>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1b1b1b" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      </div>
+      <div class="slider"><b>Bu Haftanın Seçkisi</b><span>Klasikler ve yeni çıkanlar<br>tek uygulamada.</span>
+        <div style="position:absolute;right:-10px;bottom:-14px;width:96px;height:120px;border-radius:12px;background:rgba(255,255,255,.18);transform:rotate(-12deg)"></div></div>
+      <div class="sec-title">Son Eklenenler <small>Tümü</small></div>
+      <div class="books">
+        <div class="book" style="background:linear-gradient(160deg,#ff8a65,#d84315)"></div>
+        <div class="book" style="background:linear-gradient(160deg,#4db6ac,#00695c)"></div>
+        <div class="book" style="background:linear-gradient(160deg,#9575cd,#4527a0)"></div>
+      </div>
+      <div class="sec-title">Popüler <small>Tümü</small></div>
+      <div class="books">
+        <div class="book" style="background:linear-gradient(160deg,#ffd54f,#f57f17)"></div>
+        <div class="book" style="background:linear-gradient(160deg,#64b5f6,#1565c0)"></div>
+        <div class="book" style="background:linear-gradient(160deg,#f06292,#ad1457)"></div>
+      </div>
+    </div>
+
+    <!-- PROFILE -->
+    <div class="layer" id="profile" style="background:#fff">
+      <div class="prof-head">
+        <div class="prof-top"><b>Profil</b>
+          <div class="gear" id="gearBtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div>
+        </div>
+        <div class="avatar-row"><div class="avatar">O</div><div><b>Okuyucu</b><span>okuyucu@litrex.app</span></div></div>
+        <div class="stats"><div><b>12</b>Kitap</div><div><b>7</b>Gün seri</div><div><b>34</b>Alıntı</div></div>
+      </div>
+      <div class="menu">
+        <div class="menu-item"><div class="mi-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h12v18l-6-4-6 4z"/></svg></div><div><b>Yer İşaretleri</b><span>Kaydettiğiniz kitaplar</span></div></div>
+        <div class="menu-item"><div class="mi-ic" style="font-weight:900;font-size:18px">❞</div><div><b>Alıntılarım</b><span>Alıntı Stüdyosu</span></div></div>
+        <div class="menu-item"><div class="mi-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="8"/></svg></div><div><b>Ayarlar</b><span>Uygulama Temanızı Seçin</span></div></div>
+      </div>
+    </div>
+
+    <!-- SETTINGS -->
+    <div class="layer" id="settings" style="background:#fff; z-index:22">
+      <div class="appbar-blue">Ayarlar</div>
+      <div class="addon-row" id="addonRow">
+        <div class="hl" id="addonHl"></div>
+        <div class="addon-ic" id="addonIc" style="background:rgba(128,128,128,.1)">
+          <svg id="icOff" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#9e9e9e" stroke-width="2.2" stroke-linecap="round"><path d="M7 18h10a4 4 0 0 0 .7-7.9A6 6 0 0 0 6.3 9 4.5 4.5 0 0 0 7 18z"/><path d="M3 3l18 18"/></svg>
+          <svg id="icOn" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2e9e4f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M7 18h10a4 4 0 0 0 .7-7.9A6 6 0 0 0 6.3 9 4.5 4.5 0 0 0 7 18z"/><path d="M9 13l2 2 4-4"/></svg>
+        </div>
+        <div class="txt"><b>Eklentiler</b><span id="addonSub">Harici kitap kütüphanesi ekle</span></div>
+        <div class="pill" id="addonPill" style="background:#d6d6d6"><span id="pillIc">⛓</span><span id="pillTxt">Bağlı Değil</span></div>
+      </div>
+      <div class="set-item"><div class="mi-ic" style="background:none;color:#333">👥</div><div class="txt"><b>Yazarlar</b><span>Kitaplarınızı yazarlar tarafından bulun</span></div><span>›</span></div>
+      <div class="set-item"><div class="mi-ic" style="background:none;color:#333">☑</div><div class="txt"><b>Konu seçin</b><span>İlgilenen kategorinizi seçin</span></div><span>›</span></div>
+      <div class="set-item"><div class="mi-ic" style="background:none;color:#333">🎨</div><div class="txt"><b>Tema seçin</b><span>Uygulama Temanızı Seçin</span></div><span>›</span></div>
+      <div class="set-item"><div class="mi-ic" style="background:none;color:#333">🌐</div><div class="txt"><b>Dil Seçin</b><span>Türkçe</span></div><span>›</span></div>
+      <div class="set-item"><div class="mi-ic" style="background:none;color:#333">⭐</div><div class="txt"><b>Bizi değerlendirin</b></div><span>›</span></div>
+      <div class="set-item"><div class="mi-ic" style="background:none;color:#333">🔒</div><div class="txt"><b>Gizlilik Politikası</b></div><span>›</span></div>
+    </div>
+
+    <!-- Bottom nav (shared by home/profile) -->
+    <div class="bottomnav" id="bottomnav">
+      <div class="nav-i active" id="navHome"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A1.5 1.5 0 0 0 5 20.5 1.5 1.5 0 0 0 6.5 22H20v-1"/></svg><div class="ln"></div></div>
+      <div class="nav-i"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><div class="ln"></div></div>
+      <div class="nav-i"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4v16M9 4v16M14 5l5 15"/></svg><div class="ln"></div></div>
+      <div class="nav-i" id="navProfile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><div class="ln"></div></div>
+    </div>
+
+    <!-- Manager dialog -->
+    <div class="scrim" id="scrim1"></div>
+    <div class="dialog" id="mgr" style="top:200px">
+      <div class="dlg-title">Eklenti Yöneticisi <div class="plus" id="plusBtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div></div>
+      <div class="dlg-body" id="mgrEmpty">Henüz harici kütüphane eklenmedi.</div>
+      <div id="mgrList" style="display:none; margin:12px 0 6px">
+        <div class="url-row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#00519B" stroke-width="2.2" stroke-linecap="round"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
+          <span>https://olibrary.space/addon.j...</span><span class="del">🗑</span></div>
+      </div>
+      <div class="dlg-actions"><div class="btn-text" id="closeBtn">Kapat</div></div>
+    </div>
+
+    <!-- Input dialog -->
+    <div class="scrim" id="scrim2" style="z-index:31"></div>
+    <div class="dialog" id="inp" style="top:180px; z-index:32">
+      <div class="dlg-title">Yeni Eklenti Ekle</div>
+      <div class="dlg-body">Harici içerik manifest.json linkini girin.</div>
+      <div class="field" id="field"><span id="ph">Örnek: https://example.com/addon.json</span><span class="val" id="val"></span><span class="caret" id="caret" style="display:none"></span></div>
+      <div class="dlg-actions" style="margin-top:10px"><div class="btn-grey">İptal etmek</div><div class="btn-fill" id="saveBtn">Kaydet</div></div>
+    </div>
+
+    <div class="toast" id="toast">✅ Yeni eklenti başarıyla eklendi!</div>
+  </div></div>
+
+  <div id="footer">LITREX · EKLENTİ REHBERİ</div>
+  <div id="ripple"></div>
+  <div id="finger"></div>
+
+  <div class="card" id="intro">
+    <img src="../../asset/ic_logo.png" alt="">
+    <h1>Litrex'e Eklenti<br>Nasıl Eklenir?</h1>
+    <p>Harici kitap kütüphanelerini<br>5 kolay adımda bağlayın</p>
+  </div>
+  <div class="card" id="outro" style="opacity:0">
+    <img src="../../asset/ic_logo.png" alt="">
+    <h1>Hepsi bu kadar!</h1>
+    <p>Eklentiniz bağlandı. Binlerce yeni kitap<br>artık Litrex'te sizi bekliyor.</p>
+    <div class="tag">EN FAZLA 5 EKLENTİ EKLEYEBİLİRSİNİZ</div>
+  </div>
+</div>
+
+<script>
+const DURATION = 28;
+const URL_TEXT = "https://olibrary.space/addon.json";
+const $ = id => document.getElementById(id);
+const clamp = (x, a=0, b=1) => Math.max(a, Math.min(b, x));
+const lin = (t, a, b) => clamp((t - a) / (b - a));
+const ease = x => x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3) / 2;
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+const backOut = x => { const c1 = 1.5, c3 = c1 + 1; return 1 + c3*Math.pow(x-1,3) + c1*Math.pow(x-1,2); };
+
+const steps = [
+  { t: 2.4,  n: 1, text: "Profil sekmesine dokunun" },
+  { t: 5.6,  n: 2, text: "Ayarlar simgesine dokunun" },
+  { t: 8.6,  n: 3, text: "“Eklentiler” satırına dokunun" },
+  { t: 11.4, n: 4, text: "Yeşil + butonuna basın" },
+  { t: 13.8, n: 5, text: "Manifest linkini yapıştırıp\n“Kaydet”e basın" },
+  { t: 20.4, n: 0, text: "Eklenti başarıyla bağlandı! 🎉" },
+];
+
+// Finger path: [time, targetId or null(=offscreen point)]
+const path = [
+  [3.0, "@offA"], [4.2, "navProfile"], [4.9, "navProfile"],
+  [6.0, "navProfile"], [7.2, "gearBtn"], [7.8, "gearBtn"],
+  [8.8, "gearBtn"], [9.9, "addonRow"], [10.5, "addonRow"],
+  [11.6, "addonRow"], [12.6, "plusBtn"], [13.2, "plusBtn"],
+  [14.0, "plusBtn"], [14.8, "field"], [15.2, "field"],
+  [18.4, "field"], [19.3, "saveBtn"], [19.8, "saveBtn"],
+  [21.2, "saveBtn"], [22.0, "closeBtn"], [22.6, "closeBtn"],
+  [23.4, "@offB"],
+];
+const taps = [[4.4, "navProfile"], [7.4, "gearBtn"], [10.1, "addonRow"], [12.8, "plusBtn"], [15.0, "field"], [19.5, "saveBtn"], [22.2, "closeBtn"]];
+const fingerOn = [2.9, 23.4];
+
+let points = {}; let measuring = false;
+
+function setOpacity(el, o) { el.style.opacity = o; el.style.visibility = o <= 0.001 ? "hidden" : "visible"; }
+
+function render(t) {
+  // Intro / outro
+  setOpacity($("intro"), 1 - lin(t, 2.0, 2.5));
+  $("intro").style.transform = `scale(${1 + 0.06 * lin(t, 2.0, 2.5)})`;
+  const introIn = easeOut(lin(t, 0.1, 0.9));
+  $("intro").querySelector("img").style.transform = `scale(${0.6 + 0.4*backOut(introIn)})`;
+  $("intro").querySelector("h1").style.opacity = lin(t, 0.4, 1.0);
+  $("intro").querySelector("p").style.opacity = lin(t, 0.8, 1.4);
+  setOpacity($("outro"), lin(t, 25.0, 25.6));
+  $("outro").querySelector("img").style.transform = `scale(${0.6 + 0.4*backOut(lin(t, 25.0, 25.8))})`;
+  $("outro").querySelector(".tag").style.opacity = lin(t, 25.9, 26.5);
+
+  // Captions
+  let cur = steps[0];
+  for (const s of steps) if (t >= s.t) cur = s;
+  const local = t - cur.t;
+  $("stepBadge").textContent = cur.n ? `ADIM ${cur.n} / 5` : "TAMAMLANDI";
+  $("stepBadge").style.color = cur.n ? "#8cc4ff" : "#36d399";
+  $("capText").innerHTML = cur.text.replace("\n", "<br>");
+  const ci = easeOut(lin(local, 0, 0.4));
+  $("caption").style.opacity = ci;
+  $("caption").style.transform = `translateY(${(1 - ci) * 14}px)`;
+  $("progressFill").style.width = (cur.n ? (cur.n - 1 + clamp(local / 3)) / 5 * 100 : 100) + "%";
+
+  // Phone entrance
+  const pe = easeOut(lin(t, 2.0, 2.8));
+  $("phone").style.transform = `translateY(${(1 - pe) * 60}px) scale(${0.94 + 0.06 * pe})`;
+
+  // Screens
+  const toProfile = lin(t, 4.6, 4.9);
+  setOpacity($("home"), 1 - toProfile);
+  setOpacity($("profile"), toProfile);
+  $("navHome").classList.toggle("active", toProfile < .5);
+  $("navProfile").classList.toggle("active", toProfile >= .5);
+  $("statusbar").style.color = (toProfile >= .5) ? "#fff" : "#1b1b1b";
+  const sIn = ease(lin(t, 7.6, 8.05));
+  $("settings").style.transform = `translateX(${(1 - sIn) * 100}%)`;
+  setOpacity($("settings"), sIn > 0 ? 1 : 0);
+  if (sIn > .5) $("statusbar").style.color = "#fff";
+
+  // Manager dialog
+  const mOpen = lin(t, 10.35, 10.65), mClose = lin(t, 22.4, 22.6);
+  const mVis = mOpen * (1 - mClose);
+  setOpacity($("scrim1"), mVis);
+  setOpacity($("mgr"), mVis);
+  $("mgr").style.transform = `scale(${0.85 + 0.15 * backOut(mOpen) - 0.05 * mClose})`;
+  const added = t >= 19.75;
+  $("mgrEmpty").style.display = added ? "none" : "block";
+  $("mgrList").style.display = added ? "block" : "none";
+  if (added) $("mgrList").style.opacity = lin(t, 19.75, 20.1);
+
+  // Input dialog
+  const iOpen = lin(t, 13.05, 13.35), iClose = lin(t, 19.6, 19.8);
+  const iVis = iOpen * (1 - iClose);
+  setOpacity($("scrim2"), iVis * 0.6);
+  setOpacity($("inp"), iVis);
+  $("inp").style.transform = `scale(${0.85 + 0.15 * backOut(iOpen) - 0.05 * iClose})`;
+  const focused = t >= 15.05;
+  $("field").classList.toggle("focus", focused);
+  const nChars = Math.floor(URL_TEXT.length * lin(t, 15.4, 18.1));
+  $("val").textContent = URL_TEXT.slice(0, nChars);
+  $("ph").style.display = nChars > 0 ? "none" : "inline";
+  $("caret").style.display = focused && (t > 18.1 ? Math.floor(t * 2.5) % 2 === 0 : true) ? "inline-block" : "none";
+  // keep end of URL visible while typing
+  $("field").scrollLeft = 9999;
+  $("saveBtn").style.transform = `scale(${1 - 0.06 * Math.max(0, 1 - Math.abs(t - 19.5) / 0.15)})`;
+
+  // Toast
+  const tIn = lin(t, 19.85, 20.15), tOut = lin(t, 22.3, 22.6);
+  setOpacity($("toast"), tIn * (1 - tOut));
+  $("toast").style.transform = `translateX(-50%) translateY(${(1 - easeOut(tIn)) * 16}px)`;
+
+  // Settings row state
+  const on = t >= 22.5;
+  $("icOff").style.display = on ? "none" : "block";
+  $("icOn").style.display = on ? "block" : "none";
+  $("addonIc").style.background = on ? "rgba(46,158,79,.12)" : "rgba(128,128,128,.1)";
+  $("addonSub").textContent = on ? "1 harici kütüphane bağlı" : "Harici kitap kütüphanesi ekle";
+  $("addonPill").style.background = on ? "#2e9e4f" : "#d6d6d6";
+  $("pillIc").textContent = on ? "✔" : "⛓";
+  $("pillTxt").textContent = on ? "Bağlı" : "Bağlı Değil";
+  const pulse = lin(t, 22.7, 24.9);
+  setOpacity($("addonHl"), on ? Math.sin(pulse * Math.PI) : 0);
+  $("addonHl").style.boxShadow = `0 0 0 ${8 * ((pulse * 3) % 1)}px rgba(54,211,153,${0.5 * (1 - (pulse * 3) % 1)})`;
+  $("addonPill").style.transform = `scale(${on ? 1 + 0.15 * Math.sin(lin(t, 22.5, 23.0) * Math.PI) : 1})`;
+
+  // Finger
+  if (!measuring) {
+    let p = points[path[0][1]];
+    for (let i = 0; i < path.length - 1; i++) {
+      const [t0, a] = path[i], [t1, b] = path[i + 1];
+      if (t >= t0 && t <= t1) { const k = ease(lin(t, t0, t1)); const A = points[a], B = points[b];
+        p = { x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k - Math.sin(k * Math.PI) * 18 * (a !== b) }; break; }
+      if (t > t1) p = points[b];
+    }
+    const fo = lin(t, fingerOn[0], fingerOn[0] + 0.3) * (1 - lin(t, fingerOn[1] - 0.4, fingerOn[1]));
+    let press = 0, rip = -1, rp = null;
+    for (const [tt, id] of taps) {
+      press = Math.max(press, Math.max(0, 1 - Math.abs(t - tt) / 0.15));
+      if (t >= tt && t < tt + 0.5) { rip = (t - tt) / 0.5; rp = points[id]; }
+    }
+    const f = $("finger");
+    setOpacity(f, fo);
+    f.style.left = p.x + "px"; f.style.top = p.y + "px";
+    f.style.transform = `scale(${1 - 0.22 * press})`;
+    f.style.background = `rgba(${255 - 115*press},${255 - 59*press},255,.55)`;
+    const r = $("ripple");
+    if (rip >= 0) { setOpacity(r, (1 - rip) * fo); r.style.left = rp.x + "px"; r.style.top = rp.y + "px"; r.style.transform = `scale(${0.6 + 1.6 * easeOut(rip)})`; }
+    else setOpacity(r, 0);
+  }
+}
+
+function measure() {
+  measuring = true;
+  const st = $("stage").getBoundingClientRect();
+  points["@offA"] = { x: 500, y: 980 };
+  points["@offB"] = { x: 520, y: 990 };
+  for (const [tt, id] of path) {
+    if (id.startsWith("@") || points[id]) continue;
+    render(tt);
+    const r = $(id).getBoundingClientRect();
+    let x = r.left - st.left + r.width / 2, y = r.top - st.top + r.height / 2;
+    if (id === "addonRow") x = r.left - st.left + r.width * 0.45;
+    if (id === "field") x = r.left - st.left + r.width * 0.55;
+    points[id] = { x, y };
+  }
+  measuring = false;
+}
+
+window.__ready = (async () => {
+  await document.fonts.ready;
+  await Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+  measure();
+  render(0);
+  return true;
+})();
+window.render = render;
+window.DURATION = DURATION;
+
+// Live preview when opened directly in a browser (no ?capture)
+if (!location.search.includes("capture")) {
+  window.__ready.then(() => {
+    const start = performance.now();
+    const loop = () => { render(((performance.now() - start) / 1000) % DURATION); requestAnimationFrame(loop); };
+    loop();
+  });
+}
+</script>
+</body>
+</html>
