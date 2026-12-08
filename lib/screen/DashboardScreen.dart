@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import '../network/AuthApis.dart';
 import '../model/DashboardResponse.dart';
@@ -34,7 +35,25 @@ import 'StatisticsScreen.dart';
 import '../utils/Extensions/Commons.dart';
 import '../utils/constant.dart';
 import '../utils/Extensions/shared_pref.dart';
+import '../utils/CoinPurchaseService.dart';
 
+
+Map<String, String> _extractPdfMetadataIsolate(String filePath) {
+  final file = File(filePath);
+  if (!file.existsSync() || file.lengthSync() >= 10 * 1024 * 1024) {
+    return const {};
+  }
+  final bytes = file.readAsBytesSync();
+  final syncDoc = sync_pdf.PdfDocument(inputBytes: bytes);
+  final result = <String, String>{
+    if (syncDoc.documentInformation.title.isNotEmpty)
+      'title': syncDoc.documentInformation.title,
+    if (syncDoc.documentInformation.author.isNotEmpty)
+      'author': syncDoc.documentInformation.author,
+  };
+  syncDoc.dispose();
+  return result;
+}
 
 class DashboardScreen extends StatefulWidget {
   static String tag = '/DashboardScreen';
@@ -57,6 +76,11 @@ class DashboardScreenState extends State<DashboardScreen> {
   ];
 
   Timer? _sessionTimer;
+  AppLifecycleListener? _sessionLifecycleListener;
+  bool _isAppInForeground = true;
+  bool _isSessionCheckInFlight = false;
+  DateTime? _lastSessionCheckAt;
+  static bool _launchUrlClickListenerAdded = false;
   StreamSubscription? _intentSubscription;
   
   // Reklam limiti state
@@ -74,19 +98,25 @@ class DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> init() async {
-    if (isMobile) {
+    if (isMobile && !_launchUrlClickListenerAdded) {
+      _launchUrlClickListenerAdded = true;
       OneSignal.Notifications.addClickListener((notification) {
-        if (notification.notification.launchUrl != null && !notification.notification.launchUrl!.isEmptyOrNull) {
-          if (!notification.notification.launchUrl!.contains(".pdf")) {
-            WebViewScreen(title: notification.notification.title.validate(),mInitialUrl: notification.notification.launchUrl).launch(context);
+        final rawLaunchUrl = notification.notification.launchUrl;
+        if (rawLaunchUrl != null && !rawLaunchUrl.isEmptyOrNull) {
+          if (tryHandleAddonDeepLink(rawLaunchUrl)) return;
+          final ctx = navigatorKey.currentContext;
+          if (ctx == null) return;
+          if (!rawLaunchUrl.contains(".pdf")) {
+            WebViewScreen(title: notification.notification.title.validate(), mInitialUrl: rawLaunchUrl).launch(ctx);
           } else {
-            PDFViewerComponent(title: notification.notification.title.validate(),url: notification.notification.launchUrl!).launch(context);
+            PDFViewerComponent(title: notification.notification.title.validate(), url: rawLaunchUrl).launch(ctx);
           }
         }
       });
     }
 
     createRewardedAd();
+    CoinPurchaseService.instance.initialize();
     _startSessionCheck();
     _restoreLimitState(); // SharedPreferences-dən limit vəziyyətini bərpa et
     
@@ -136,21 +166,17 @@ class DashboardScreenState extends State<DashboardScreen> {
         String extractedTitle = _cleanFileName(fileName);
         String extractedAuthor = "Bilinmeyen Yazar";
         
-        // Extract Metadata using Syncfusion PDF (yalnız 10 MB-dan kiçik fayllar üçün OOM-un qarşısını almaq üçün)
+        // Extract Metadata using Syncfusion PDF inside background Isolate (prevents main-thread ANR)
         try {
-          if (file.existsSync() && file.lengthSync() < 10 * 1024 * 1024) {
-            var bytes = await file.readAsBytes();
-            final syncDoc = sync_pdf.PdfDocument(inputBytes: bytes);
-            if (syncDoc.documentInformation.title.isNotEmpty) {
-               extractedTitle = syncDoc.documentInformation.title;
-            }
-            if (syncDoc.documentInformation.author.isNotEmpty) {
-               extractedAuthor = syncDoc.documentInformation.author;
-            }
-            syncDoc.dispose();
+          final meta = await Isolate.run(() => _extractPdfMetadataIsolate(path));
+          if ((meta['title'] ?? '').isNotEmpty) {
+            extractedTitle = meta['title']!;
+          }
+          if ((meta['author'] ?? '').isNotEmpty) {
+            extractedAuthor = meta['author']!;
           }
         } catch (e) {
-          print("Metadata extraction error: $e");
+          debugPrint("Metadata extraction error: $e");
         }
         
         String logoPath = "";
@@ -185,11 +211,11 @@ class DashboardScreenState extends State<DashboardScreen> {
         // Kitabxanaya "Son Oxunan" olaraq əlavə et
         libraryStore.addBook(virtualBook, LibraryStatus.reading);
         
-        // PDF Ekranını Aç (fileBytes null ötürülür ki, SfPdfViewer.file işləsin, RAM dolmasın)
+        // PDF Ekranını Aç (SfPdfViewer.file ilə açılır, RAM dolmur)
         PDFViewerComponent(
           title: fileName,
-          url: path, 
-          fileBytes: null,
+          url: path,
+          localFilePath: path,
           book: virtualBook,
         ).launch(context);
         
@@ -223,19 +249,52 @@ class DashboardScreenState extends State<DashboardScreen> {
   }
   
   void _startSessionCheck() {
-    _checkSession();
-    _sessionTimer = Timer.periodic(Duration(seconds: 3), (timer) {
-      _checkSession();
+    _sessionTimer?.cancel();
+    _sessionLifecycleListener?.dispose();
+
+    _sessionLifecycleListener = AppLifecycleListener(
+      onResume: () {
+        _isAppInForeground = true;
+        _checkSession();
+      },
+      onPause: () {
+        _isAppInForeground = false;
+      },
+      onHide: () {
+        _isAppInForeground = false;
+      },
+    );
+
+    _checkSession(force: true);
+    // Foreground-only 5-minute session sync (replaces aggressive 3-second polling)
+    _sessionTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (_isAppInForeground) {
+        _checkSession();
+      }
     });
   }
 
-  void _checkSession() {
-    if (authStore.isLoggedIn) {
-      getProfile().then((value) {
-        authStore.setUser(value);
-      }).catchError((e) {
-        print("Session check error: $e");
-      });
+  Future<void> _checkSession({bool force = false}) async {
+    if (!authStore.isLoggedIn || _isSessionCheckInFlight) return;
+
+    final now = DateTime.now();
+    if (!force &&
+        _lastSessionCheckAt != null &&
+        now.difference(_lastSessionCheckAt!) < const Duration(seconds: 30)) {
+      return;
+    }
+
+    _isSessionCheckInFlight = true;
+    try {
+      final value = await getProfile();
+      _lastSessionCheckAt = DateTime.now();
+      if (mounted) {
+        await authStore.setUser(value);
+      }
+    } catch (e) {
+      debugPrint("Session check error: $e");
+    } finally {
+      _isSessionCheckInFlight = false;
     }
   }
 
@@ -543,6 +602,7 @@ class DashboardScreenState extends State<DashboardScreen> {
   void dispose() {
     _intentSubscription?.cancel();
     _sessionTimer?.cancel();
+    _sessionLifecycleListener?.dispose();
     _countdownTimer?.cancel();
     super.dispose();
   }

@@ -302,6 +302,34 @@ class LanguageTr extends BaseLanguage {
   @override String get lblSending => "Gönderiliyor...";
   @override String get lblFailedToSend => "Mesaj gönderilemedi. Lütfen tekrar deneyin.";
 
+  // Support Ticket Center
+  @override String get lblSupportCenter => "Destek Merkezi";
+  @override String get lblNewTicket => "Yeni Destek Talebi";
+  @override String get lblCreateFirstTicket => "İlk Talebini Oluştur";
+  @override String get lblNoTicketsYet => "Henüz destek talebiniz yok";
+  @override String get lblNoTicketsDesc => "Hesabınız, kitaplar veya abonelik ile ilgili destek almak için talep oluşturup ekibimizle doğrudan yazışabilirsiniz.";
+  @override String get lblLoginRequiredForSupport => "Destek Merkezi için giriş yapın";
+  @override String get lblLoginRequiredForSupportDesc => "Destek talebi oluşturmak ve ekibimizin yanıtlarını görmek için lütfen hesabınıza giriş yapın.";
+  @override String get lblSignInNow => "Giriş Yap";
+  @override String get lblTicketAll => "Tümü";
+  @override String get lblTicketOpen => "Açık";
+  @override String get lblTicketAnswered => "Yanıtlandı";
+  @override String get lblTicketClosed => "Kapalı";
+  @override String get lblTicketCategory => "Kategori";
+  @override String get lblCatGeneral => "Genel";
+  @override String get lblCatTechnical => "Teknik Sorun";
+  @override String get lblCatPayment => "Ödeme / Premium";
+  @override String get lblCatBookRequest => "Kitap İsteği";
+  @override String get lblCatAccount => "Hesap";
+  @override String get lblTicketCreated => "Destek talebiniz oluşturuldu!";
+  @override String get lblTypeYourReply => "Yanıtınızı yazın...";
+  @override String get lblCloseTicket => "Talebi Kapat";
+  @override String get lblCloseTicketConfirm => "Bu destek talebini çözüldü olarak kapatmak istiyor musunuz?";
+  @override String get lblTicketClosedMsg => "Talep kapatıldı.";
+  @override String get lblTicketClosedHint => "Bu talep kapalı. Yeni mesaj gönderirseniz talep tekrar açılır.";
+  @override String get lblSupportTeam => "Litrex Destek";
+  @override String get lblNewReply => "Yeni Yanıt";
+
   // Eklentiler
   @override String get lblAddons => "Eklentiler";
   @override String get lblAddonConnected => "harici kütüphane bağlı";
@@ -390,4 +418,19 @@ class LanguageTr extends BaseLanguage {
   @override String get lblVipExclusiveBadge => "VIP";
   @override String get lblSubscribeToUnlock => "Premium İle Oku";
   @override String get lblCoinsNotAccepted => "Bu özel kitap için jeton kullanılamaz";
+
+  // Retention: Push Permission Pre-Dialog & Streak Freeze
+  @override String get lblPushSoftTitle => "Bildirimleri Aç";
+  @override String get lblPushSoftDesc => "Yeni bölüm, yarım kalan kitap ve seri hatırlatmaları için bildirimleri açabilirsin.";
+  @override String get lblPushSoftAllow => "Aç";
+  @override String get lblPushSoftLater => "Sonra";
+  @override String get lblStreakFreezeTitle => "Seri Dondurma";
+  @override String get lblStreakFreezeDesc => "1 gün uygulamaya giremezsen serin otomatik olarak korunur ve zincir kırılmaz.";
+  @override String get lblStreakFreezeBuyBtn => "Jetonla Al";
+  @override String get lblStreakFreezeMaxReached => "Maksimum Limitte";
+  @override String get lblStreakFreezeBought => "Seri dondurma alındı!";
+  @override String get lblStreakFreezeUsedTitle => "Seri Dondurma Kullanıldı!";
+  @override String get lblStreakFreezeUsedMsg => "Seri dondurman devreye girdi ve serin korundu!";
+  @override String get lblStreakFreezeNeedCoins => "Yeterli jetonunuz yok. Jeton satın almak ister misiniz?";
+  @override String get lblStreakFreezeOwned => "Mevcut Hak";
 }

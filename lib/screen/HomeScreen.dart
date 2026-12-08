@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'package:flutter/material.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import 'package:flutter_vector_icons/flutter_vector_icons.dart';
@@ -44,7 +46,7 @@ import '../utils/OfflineReadingService.dart';
 import '../component/CoinBalanceComponent.dart';
 import '../component/RatingDialog.dart';
 import '../component/StreakBalanceComponent.dart';
-import '../component/AddonBannerWidget.dart';
+import '../utils/RetentionService.dart';
 
 import 'dart:io';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -166,11 +168,12 @@ class HomeScreenState extends State<HomeScreen> {
       mCategoryList = res.category!;
       mAuthorList = res.author!;
 
-      // --- Addon kitablarını birləşdir və bitməsini gözlə ---
-      await _mergeAddonBooks();
-      
+      // Öz kataloqu dərhal ekrana çıxar (eklenti serverləri yavaş olsa belə UI gözləməsin)
       isLoading = false;
       if (mounted) setState(() {});
+
+      // --- Addon kitablarını arxa planda asinxron birləşdir ---
+      unawaited(_mergeAddonBooks());
       
       // --- Məcburi Yenilənmə (Force Update) ---
       _checkForceUpdate();
@@ -180,10 +183,14 @@ class HomeScreenState extends State<HomeScreen> {
 
       // --- Reading Streaks (Alovlu Seriya) ---
       _syncStreak();
+
+      // --- Pending push notification deep-link (cold start) ---
+      RetentionService.instance.consumePendingPush();
     }).catchError((e) {
       isLoading = false;
-      mErrorMsg = e.toString();
-      setState(() {});
+      mErrorMsg = "Bağlantı zaman aşımına uğradı. Lütfen tekrar deneyin.";
+      log("HomeScreen getDashboard error: $e");
+      if (mounted) setState(() {});
     });
 
     OfflineReadingService().getDownloadedBooks().then((books) {
@@ -269,7 +276,21 @@ class HomeScreenState extends State<HomeScreen> {
       if (res['success'] == true) {
         int streak = res['current_streak'] ?? 0;
         bool updated = res['streak_updated'] ?? false;
+        bool freezeUsed = res['freeze_used'] == true;
         int coins = res['coins_earned'] ?? 0;
+
+        // Seri dondurma bilgilerini güncelle
+        await RetentionService.instance.updateFreezeState(
+          freezes: res['streak_freezes'] is int
+              ? res['streak_freezes'] as int
+              : int.tryParse('${res['streak_freezes']}'),
+          price: res['freeze_price'] is int
+              ? res['freeze_price'] as int
+              : int.tryParse('${res['freeze_price']}'),
+          maxLimit: res['freeze_max'] is int
+              ? res['freeze_max'] as int
+              : int.tryParse('${res['freeze_max']}'),
+        );
 
         // Yerel veriyi güncelle (UI yenilenecek)
         await setValue('CURRENT_STREAK', streak);
@@ -278,48 +299,75 @@ class HomeScreenState extends State<HomeScreen> {
 
         if (updated && coins > 0) {
           // Bakiye güncelle (authStore)
-          authStore.coins += coins;
+          if (res['coins'] is int) {
+            authStore.coins = res['coins'] as int;
+          } else {
+            authStore.coins += coins;
+          }
           await setValue('COINS', authStore.coins);
 
-          // Popup göster
+          if (!mounted) return;
+          // Popup göster (Seri Dondurma kullanıldıysa özel mavi diyalog)
           showDialog(
             context: context,
-            builder: (BuildContext context) {
+            builder: (BuildContext dialogContext) {
               return Dialog(
                 backgroundColor: Colors.transparent,
                 elevation: 0,
                 child: Container(
-                  padding: EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
-                    color: context.cardColor,
+                    color: dialogContext.cardColor,
                     borderRadius: BorderRadius.circular(20),
+                    border: freezeUsed
+                        ? Border.all(color: const Color(0xFF0EA5E9).withValues(alpha: 0.45), width: 1.5)
+                        : null,
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.local_fire_department_rounded, size: 60, color: Colors.orange),
+                      Icon(
+                        freezeUsed ? Icons.ac_unit_rounded : Icons.local_fire_department_rounded,
+                        size: 60,
+                        color: freezeUsed ? const Color(0xFF0EA5E9) : Colors.orange,
+                      ),
                       16.height,
-                      Text("Tebrikler!", style: boldTextStyle(size: 24)),
+                      Text(
+                        freezeUsed ? language.lblStreakFreezeUsedTitle : "Tebrikler!",
+                        style: boldTextStyle(size: 22),
+                        textAlign: TextAlign.center,
+                      ),
                       12.height,
-                      Text("$streak Günlük Seri!", style: boldTextStyle(size: 18, color: Colors.deepOrange)),
+                      Text(
+                        "$streak ${language.lblDayStreak}!",
+                        style: boldTextStyle(
+                          size: 18,
+                          color: freezeUsed ? const Color(0xFF0284C7) : Colors.deepOrange,
+                        ),
+                      ),
                       8.height,
-                      Text("Günlük girişiniz için $coins Jeton kazandınız. Zinciri kırmayın!", 
-                        style: secondaryTextStyle(size: 16), textAlign: TextAlign.center),
+                      Text(
+                        freezeUsed
+                            ? "${language.lblStreakFreezeUsedMsg}\n+$coins ${language.lblCoinsReward}"
+                            : "Günlük girişiniz için $coins Jeton kazandınız. Zinciri kırmayın!",
+                        style: secondaryTextStyle(size: 15),
+                        textAlign: TextAlign.center,
+                      ),
                       24.height,
                       ElevatedButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: Text("Harika", style: boldTextStyle(color: Colors.white)),
+                        onPressed: () => Navigator.pop(dialogContext),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: primaryColor,
+                          backgroundColor: freezeUsed ? const Color(0xFF0284C7) : primaryColor,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          minimumSize: Size(double.infinity, 45)
+                          minimumSize: const Size(double.infinity, 45),
                         ),
+                        child: Text("Harika", style: boldTextStyle(color: Colors.white)),
                       )
                     ],
                   ),
                 ),
               );
-            }
+            },
           );
         }
       }
@@ -328,7 +376,8 @@ class HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// Kənar Addon bazalarından kitabları paralel çəkib mövcud siyahılara birləşdirən metod
+  /// Kənar Addon bazalarından kitabları paralel çəkib deterministik sırada birləşdirən metod
+  /// (Ən son əlavə olunan eklenti həmişə "Son Kitaplar"ın ən başında qalır — şəbəkə sürəti sıranı pozmur)
   Future<void> _mergeAddonBooks() async {
     List<String> urls = getStringListAsync('addon_urls') ?? [];
     String legacyUrl = getStringAsync('addon_url');
@@ -336,97 +385,99 @@ class HomeScreenState extends State<HomeScreen> {
       urls.add(legacyUrl);
     }
 
-    // Təkrarlanan URL-ləri təmizləyirik
-    urls = urls.toSet().toList();
+    // Təkrarlanan URL-ləri sıranı qoruyaraq təmizləyirik
+    final seenUrls = <String>{};
+    urls = urls.where((u) => u.trim().isNotEmpty && seenUrls.add(u.trim())).toList();
 
-    print("ADDON DEBUG: ${urls.length} addon URL tapıldı: $urls");
-    if (urls.isEmpty) {
-      print("ADDON DEBUG: Baza URL siyahısı boşdur, çıxırıq.");
-      return;
+    if (urls.isEmpty) return;
+
+    // Bütün eklentiləri paralel çək (sürət itirmədən), sonra deterministik qaydada birləşdir
+    final results = await Future.wait(urls.map(_fetchSingleAddonPayload));
+    if (!mounted) return;
+
+    final existingLatestIds = mLatestList.map((b) => b.id).whereType<String>().toSet();
+    final existingPopularIds = mPopularList.map((b) => b.id).whereType<String>().toSet();
+    final existingFeaturedIds = mFeaturedList.map((b) => b.id).whereType<String>().toSet();
+
+    final mergedLatest = <Book>[];
+    final mergedPopular = <Book>[];
+    final mergedFeatured = <Book>[];
+
+    // Ən son əlavə olunan eklenti ən başda görünməsi üçün tərs sırada yığırıq
+    for (final payload in results.reversed) {
+      if (payload == null) continue;
+      for (final b in payload['latest'] ?? const <Book>[]) {
+        final id = b.id;
+        if (id == null || existingLatestIds.add(id)) {
+          mergedLatest.add(b);
+        }
+      }
+      for (final b in payload['popular'] ?? const <Book>[]) {
+        final id = b.id;
+        if (id == null || existingPopularIds.add(id)) {
+          mergedPopular.add(b);
+        }
+      }
+      for (final b in payload['featured'] ?? const <Book>[]) {
+        final id = b.id;
+        if (id == null || existingFeaturedIds.add(id)) {
+          mergedFeatured.add(b);
+        }
+      }
     }
 
-    List<Future<void>> futures = urls.map((url) => _fetchAndMergeSingleAddon(url)).toList();
-    await Future.wait(futures);
+    bool dataChanged = false;
+    if (mergedLatest.isNotEmpty) {
+      mLatestList.insertAll(0, mergedLatest);
+      dataChanged = true;
+    }
+    if (mergedPopular.isNotEmpty) {
+      mPopularList.insertAll(0, mergedPopular);
+      dataChanged = true;
+    }
+    if (mergedFeatured.isNotEmpty) {
+      mFeaturedList.insertAll(0, mergedFeatured);
+      dataChanged = true;
+    }
+
+    if (dataChanged && mounted) {
+      setState(() {});
+    }
   }
 
-  /// Tək bir Addon-u oxuyub birləşdirən alt metod (Biri sıradan çıxsa, digərləri işləsin)
-  Future<void> _fetchAndMergeSingleAddon(String addonUrl) async {
+  /// Tək bir Addon-un kitablarını çəkir (Biri sıradan çıxsa digərlərinə təsir etmir)
+  Future<Map<String, List<Book>>?> _fetchSingleAddonPayload(String addonUrl) async {
     try {
-      print("ADDON DEBUG: Manifest oxunur: $addonUrl");
       var manifestRes = await httpGetWithAddonHeaders(addonUrl, timeout: Duration(seconds: 10));
-      print("ADDON DEBUG: Manifest status: ${manifestRes.statusCode}");
-      if (manifestRes.statusCode != 200) return;
-      var manifest = jsonDecode(manifestRes.body);
+      if (manifestRes.statusCode != 200) return null;
+      var manifest = await Isolate.run(() => jsonDecode(manifestRes.body));
 
-      // 2. Dashboard endpoint-dən kitabları al
-      String dashboardUrl = manifest['endpoints']['dashboard'];
-      print("ADDON DEBUG: Dashboard oxunur: $dashboardUrl");
+      String? dashboardUrl = manifest['endpoints']?['dashboard']?.toString();
+      if (dashboardUrl == null || dashboardUrl.isEmpty) return null;
+
       var dashRes = await httpGetWithAddonHeaders(dashboardUrl, timeout: Duration(seconds: 10));
-      print("ADDON DEBUG: Dashboard status: ${dashRes.statusCode}, body length: ${dashRes.body.length}");
-      if (dashRes.statusCode != 200) return;
-      var dashData = jsonDecode(dashRes.body);
-      // 3. Kitabları mövcud siyahılara əlavə et
-      bool dataChanged = false;
+      if (dashRes.statusCode != 200) return null;
+      var dashData = await Isolate.run(() => jsonDecode(dashRes.body));
+
       String addonName = manifest['name'] ?? 'Harici Eklenti';
-      
-      if (dashData['latest_book'] != null) {
-        var addonBooks = (dashData['latest_book'] as List).map((e) {
+      List<Book> parseSection(dynamic rawList) {
+        if (rawList is! List) return <Book>[];
+        return rawList.map((e) {
           Book book = Book.fromJson(e);
           book.addonSource = addonName;
           _mapCategory(book, e['category_name'] ?? '');
           return book;
         }).toList();
-        print("ADDON DEBUG: ${addonBooks.length} addon kitab latest siyahısına əlavə edilir.");
-        List<Book> newBooks = [];
-        for (var b in addonBooks) {
-          if (!mLatestList.any((existing) => existing.id == b.id)) {
-            newBooks.add(b);
-            dataChanged = true;
-          }
-        }
-        mLatestList.insertAll(0, newBooks);
       }
 
-      if (dashData['popular_book'] != null) {
-        var addonBooks = (dashData['popular_book'] as List).map((e) {
-          Book book = Book.fromJson(e);
-          book.addonSource = addonName;
-          _mapCategory(book, e['category_name'] ?? '');
-          return book;
-        }).toList();
-        List<Book> newBooks = [];
-        for (var b in addonBooks) {
-          if (!mPopularList.any((existing) => existing.id == b.id)) {
-            newBooks.add(b);
-            dataChanged = true;
-          }
-        }
-        mPopularList.insertAll(0, newBooks);
-      }
-
-      if (dashData['featured_book'] != null) {
-        var addonBooks = (dashData['featured_book'] as List).map((e) {
-          Book book = Book.fromJson(e);
-          book.addonSource = addonName;
-          _mapCategory(book, e['category_name'] ?? '');
-          return book;
-        }).toList();
-        List<Book> newBooks = [];
-        for (var b in addonBooks) {
-          if (!mFeaturedList.any((existing) => existing.id == b.id)) {
-            newBooks.add(b);
-            dataChanged = true;
-          }
-        }
-        mFeaturedList.insertAll(0, newBooks);
-      }
-      
-      // Hər bir addon yükləndikdə ekrana yansımasını təmin et
-      if (dataChanged && mounted) {
-        setState(() {});
-      }
+      return {
+        'latest': parseSection(dashData['latest_book']),
+        'popular': parseSection(dashData['popular_book']),
+        'featured': parseSection(dashData['featured_book']),
+      };
     } catch (e) {
       print("ADDON DEBUG ERROR ($addonUrl): $e");
+      return null;
     }
   }
 
@@ -459,11 +510,7 @@ class HomeScreenState extends State<HomeScreen> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(title,
-            style: boldTextStyle(
-                size: 20,
-                fontFamily: GoogleFonts.poppins(fontWeight: FontWeight.w500)
-                    .fontFamily)),
+        Text(title, style: boldTextStyle(size: 20)),
         IconButton(
           onPressed: () {
             if (isCategoryViewAll == true) {
@@ -634,6 +681,7 @@ class HomeScreenState extends State<HomeScreen> {
                       children: [
                         mHeading(language.lblLatest, isLatest: true),
                         HorizontalList(
+                          height: 268,
                           itemCount: mLatestList.length,
                           padding: EdgeInsets.symmetric(
                               horizontal: 12, vertical: 0),
@@ -692,9 +740,8 @@ class HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
 
-                  NativeAdWidget(),
-                  
-                  // Slider (Center Addon Banner)
+                  if (mLatestList.isNotEmpty || mCategoryList.isNotEmpty)
+                    const NativeAdWidget(),
                   if (mCenterSliderList.isNotEmpty)
                     Column(
                       children: [
@@ -723,6 +770,7 @@ class HomeScreenState extends State<HomeScreen> {
                       children: [
                         mHeading(language.lblPopular, isPopular: true),
                         HorizontalList(
+                          height: 268,
                           itemCount: mPopularList.length,
                           padding: EdgeInsets.symmetric(
                               horizontal: 12, vertical: 0),
@@ -750,6 +798,7 @@ class HomeScreenState extends State<HomeScreen> {
                       children: [
                         mHeading(language.lblFeatured, isFeatured: true),
                         HorizontalList(
+                          height: 268,
                           itemCount: mFeaturedList.length,
                           padding: EdgeInsets.symmetric(
                               horizontal: 12, vertical: 0),
@@ -770,7 +819,8 @@ class HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
 
-                  NativeAdWidget(),
+                  if (mPopularList.isNotEmpty || mFeaturedList.isNotEmpty)
+                    const NativeAdWidget(),
 
                   // Suggested
                   if (mSuggestedList.isNotEmpty)
@@ -781,6 +831,7 @@ class HomeScreenState extends State<HomeScreen> {
                         mHeading(language.lblSuggested,
                             isSuggested: true),
                         HorizontalList(
+                          height: 268,
                           itemCount: mSuggestedList.length,
                           padding: EdgeInsets.symmetric(
                               horizontal: 12, vertical: 0),
@@ -808,6 +859,7 @@ class HomeScreenState extends State<HomeScreen> {
                       children: [
                         mHeading(language.lblAuthors, isAuthor: true),
                         HorizontalList(
+                          height: 170,
                           itemCount: mAuthorList.length,
                           padding: EdgeInsets.symmetric(horizontal: 16),
                           itemBuilder: (context1, index) {
@@ -853,9 +905,46 @@ class HomeScreenState extends State<HomeScreen> {
                 ? Offstage()
                 : NoInternetComponent().center(),
 
-            // Xəta mesajı
-            if (mErrorMsg != null && mErrorMsg!.isNotEmpty && isLoading == false)
-              Text(mErrorMsg!, style: primaryTextStyle()).center(),
+            // Xəta mesajı (yalnız kitab siyahıları yüklənmədikdə səliqəli Yeniden Dene kartı göstər)
+            if (mErrorMsg != null &&
+                mErrorMsg!.isNotEmpty &&
+                isLoading == false &&
+                mLatestList.isEmpty &&
+                mPopularList.isEmpty)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.cloud_off_rounded, size: 48, color: Colors.grey.shade400),
+                      12.height,
+                      Text(
+                        mErrorMsg!,
+                        textAlign: TextAlign.center,
+                        style: primaryTextStyle(size: 15),
+                      ),
+                      16.height,
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            isLoading = true;
+                            mErrorMsg = "";
+                          });
+                          init();
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: primaryColor,
+                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: radius(12)),
+                        ),
+                        icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 18),
+                        label: Text("Yeniden Dene", style: boldTextStyle(color: Colors.white, size: 14)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
           ],
         ),
       ),

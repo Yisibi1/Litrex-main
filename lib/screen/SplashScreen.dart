@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import '../../screen/ChooseTopicScreen.dart';
 import '../utils/Extensions/context_extensions.dart';
@@ -39,7 +40,10 @@ class SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> init() async {
-    await 2.seconds.delay;
+    await 400.milliseconds.delay;
+
+    // Sweep any leftover temporary decrypted PDF files in background
+    unawaited(OfflineReadingService().cleanupTempDecryptedFiles());
     
     // AdMob initialize (Tətbiq tam açıldıqdan sonra arxaplanda işə düşür)
     MobileAds.instance.initialize();

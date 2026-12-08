@@ -8,7 +8,11 @@ import '../utils/Extensions/text_styles.dart';
 import '../utils/Extensions/Colors.dart';
 import '../utils/colors.dart';
 import '../utils/Extensions/Commons.dart';
+import '../utils/Extensions/shared_pref.dart';
 import '../component/StreakBalanceComponent.dart';
+import '../network/AuthApis.dart';
+import '../utils/RetentionService.dart';
+import 'CoinPurchaseScreen.dart';
 import '../main.dart';
 
 class StreakDetailScreen extends StatefulWidget {
@@ -19,6 +23,7 @@ class StreakDetailScreen extends StatefulWidget {
 class _StreakDetailScreenState extends State<StreakDetailScreen> with SingleTickerProviderStateMixin {
   late AnimationController _animationController;
   late Animation<double> _scaleAnimation;
+  bool _isBuyingFreeze = false;
 
   @override
   void initState() {
@@ -205,6 +210,185 @@ class _StreakDetailScreenState extends State<StreakDetailScreen> with SingleTick
     );
   }
 
+  Future<void> _handleBuyFreeze() async {
+    if (_isBuyingFreeze) return;
+    final int price = RetentionService.instance.freezePrice;
+    final int maxLimit = RetentionService.instance.freezeMax;
+    final int current = RetentionService.instance.streakFreezesNotifier.value;
+
+    if (current >= maxLimit) {
+      toast(language.lblStreakFreezeMaxReached);
+      return;
+    }
+
+    if (authStore.coins < price) {
+      _showInsufficientCoinsDialog();
+      return;
+    }
+
+    setState(() => _isBuyingFreeze = true);
+    try {
+      final res = await buyStreakFreeze();
+      if (res['success'] == true) {
+        final int newFreezes = res['streak_freezes'] is int
+            ? res['streak_freezes'] as int
+            : current + 1;
+        final int newCoins = res['coins'] is int
+            ? res['coins'] as int
+            : (authStore.coins - price);
+        await RetentionService.instance.updateFreezeState(
+          freezes: newFreezes,
+          price: res['freeze_price'] is int ? res['freeze_price'] as int : null,
+          maxLimit: res['freeze_max'] is int ? res['freeze_max'] as int : null,
+        );
+        authStore.coins = newCoins;
+        await setValue('COINS', newCoins);
+        toast(language.lblStreakFreezeBought);
+      } else if (res['code'] == 'insufficient_coins') {
+        _showInsufficientCoinsDialog();
+      } else {
+        toast((res['message'] ?? language.lblStreakFreezeMaxReached).toString());
+      }
+    } catch (e) {
+      toast(e.toString());
+    } finally {
+      if (mounted) setState(() => _isBuyingFreeze = false);
+    }
+  }
+
+  void _showInsufficientCoinsDialog() {
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: dialogCtx.cardColor,
+        shape: RoundedRectangleBorder(borderRadius: radius(16)),
+        title: Text(language.lblStreakFreezeTitle, style: boldTextStyle(size: 18)),
+        content: Text(language.lblStreakFreezeNeedCoins, style: secondaryTextStyle(size: 14)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: Text(language.lblCancel, style: primaryTextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: primaryColor,
+              shape: RoundedRectangleBorder(borderRadius: radius(10)),
+            ),
+            onPressed: () {
+              Navigator.pop(dialogCtx);
+              CoinPurchaseScreen().launch(context);
+            },
+            child: Text(language.lblYes, style: boldTextStyle(color: Colors.white, size: 14)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStreakFreezeCard() {
+    return ValueListenableBuilder<int>(
+      valueListenable: RetentionService.instance.streakFreezesNotifier,
+      builder: (context, freezes, _) {
+        final int price = RetentionService.instance.freezePrice;
+        final int maxLimit = RetentionService.instance.freezeMax;
+        final bool isMax = freezes >= maxLimit;
+        const Color iceBlue = Color(0xFF0284C7);
+
+        return Container(
+          padding: const EdgeInsets.all(18),
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: boxDecorationWithRoundedCornersWidget(
+            backgroundColor: context.cardColor,
+            borderRadius: radius(20),
+            border: Border.all(color: iceBlue.withValues(alpha: 0.25)),
+            boxShadow: [
+              BoxShadow(
+                color: iceBlue.withValues(alpha: 0.08),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: iceBlue.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.ac_unit_rounded, color: iceBlue, size: 24),
+                  ),
+                  12.width,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(language.lblStreakFreezeTitle, style: boldTextStyle(size: 16)),
+                        2.height,
+                        Text(language.lblStreakFreezeOwned, style: secondaryTextStyle(size: 12)),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: iceBlue.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      "❄️ $freezes / $maxLimit",
+                      style: boldTextStyle(size: 13, color: iceBlue),
+                    ),
+                  ),
+                ],
+              ),
+              12.height,
+              Text(
+                language.lblStreakFreezeDesc,
+                style: secondaryTextStyle(size: 13),
+              ),
+              16.height,
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isMax ? Colors.grey.shade400 : iceBlue,
+                    shape: RoundedRectangleBorder(borderRadius: radius(12)),
+                    elevation: 0,
+                  ),
+                  onPressed: (isMax || _isBuyingFreeze) ? null : _handleBuyFreeze,
+                  icon: _isBuyingFreeze
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : Icon(
+                          isMax ? Icons.check_circle_outline : Icons.ac_unit_rounded,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                  label: Text(
+                    isMax
+                        ? language.lblStreakFreezeMaxReached
+                        : "$price ${language.lblStreakFreezeBuyBtn}",
+                    style: boldTextStyle(size: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildAchievementsPanel(int streak) {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 16),
@@ -292,7 +476,9 @@ class _StreakDetailScreenState extends State<StreakDetailScreen> with SingleTick
                 _buildHero(streak),
                 30.height,
                 _buildWeekCalendar(streak),
-                30.height,
+                20.height,
+                _buildStreakFreezeCard(),
+                24.height,
                 _buildAchievementsPanel(streak),
                 30.height,
               ],

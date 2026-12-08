@@ -20,6 +20,7 @@ import '../main.dart';
 import 'AdMobComponent.dart';
 import '../store/LibraryStore.dart';
 import '../store/TrackingStore.dart';
+import '../utils/RetentionService.dart';
 import '../model/DashboardResponse.dart';
 import '../screen/QuoteDesignerScreen.dart';
 
@@ -29,6 +30,8 @@ class PDFViewerComponent extends StatefulWidget {
   final String title;
   final bool isAdsLoad;
   final Uint8List? fileBytes;
+  final String? localFilePath;
+  final bool deleteLocalFileOnDispose;
   final bool isUnlockedWithCoins;
   final Book? book; // Added for Library tracking
 
@@ -38,6 +41,8 @@ class PDFViewerComponent extends StatefulWidget {
     required this.title,
     this.isAdsLoad = false,
     this.fileBytes,
+    this.localFilePath,
+    this.deleteLocalFileOnDispose = false,
     this.isUnlockedWithCoins = false,
     this.book,
   });
@@ -93,15 +98,33 @@ class PDFViewerComponentState extends State<PDFViewerComponent> {
     init();
   }
 
+  String? get _resolvedLocalPath {
+    if (widget.localFilePath != null && widget.localFilePath!.isNotEmpty) {
+      return widget.localFilePath;
+    }
+    final u = widget.url.trim();
+    if (u.isNotEmpty && !u.startsWith('http://') && !u.startsWith('https://')) {
+      return u.startsWith('file://') ? u.replaceFirst('file://', '') : u;
+    }
+    return null;
+  }
+
+  String get _pagePrefsKey {
+    if (widget.book?.id != null && widget.book!.id!.isNotEmpty) {
+      return 'last_page_book_${widget.book!.id}';
+    }
+    return (widget.fileBytes != null || _resolvedLocalPath != null)
+        ? 'last_page_local_${widget.title}'
+        : 'last_page_${widget.url}';
+  }
+
   Future<void> init() async {
-    print("PDF Path=>${widget.url}");
     _pdfViewerController = PdfViewerController();
 
-    SharedPreferences prefs = await SharedPreferences.getInstance();
-    _readingTheme = prefs.getString('pdf_reading_theme') ?? 'light';
-    String savedScroll = prefs.getString('pdf_scroll_direction') ?? 'vertical';
+    _readingTheme = sharedPreferences.getString('pdf_reading_theme') ?? 'light';
+    String savedScroll = sharedPreferences.getString('pdf_scroll_direction') ?? 'vertical';
     _scrollDirection = savedScroll == 'horizontal' ? PdfScrollDirection.horizontal : PdfScrollDirection.vertical;
-    
+
     setState(() {});
 
     // Jetonla açılıb interstitial reklam göstəriləcəksə, hazırla
@@ -110,15 +133,23 @@ class PDFViewerComponentState extends State<PDFViewerComponent> {
       _startConnectivityCheck();
     }
 
-    /// 🔥 PDF yeniden açıldığında son kaldığın sayfaya otomatik gider
-    String key = widget.fileBytes != null ? "local_${widget.title}" : widget.url;
-    int? lastPage = prefs.getInt("last_page_$key"); 
+    /// PDF yeniden açıldığında son kaldığın sayfaya otomatik gider
+    final String legacyKey = (widget.fileBytes != null || _resolvedLocalPath != null)
+        ? 'last_page_local_${widget.title}'
+        : 'last_page_${widget.url}';
+    int? lastPage = sharedPreferences.getInt(_pagePrefsKey) ?? sharedPreferences.getInt(legacyKey);
 
-    Future.delayed(Duration(seconds: 1), () {
-      if (lastPage != null && lastPage > 1) {
-        _pdfViewerController!.jumpToPage(lastPage);
+    Future.delayed(const Duration(seconds: 1), () {
+      if (mounted && lastPage != null && lastPage > 1) {
+        _pdfViewerController?.jumpToPage(lastPage);
         _lastAdShownPage = lastPage;
-        print("📌 Son kaldığın sayfaya gidildi ➜ $lastPage");
+      }
+    });
+
+    // İlk kitap açıldığında bildirim izni için yumuşak ön-diyalog
+    Future.delayed(const Duration(milliseconds: 2500), () {
+      if (mounted) {
+        RetentionService.instance.maybeAskPushPermission(context);
       }
     });
   }
@@ -156,13 +187,7 @@ class PDFViewerComponentState extends State<PDFViewerComponent> {
     
     if (pagesSinceLastAd >= adInterval) {
       _lastAdShownPage = newPage;
-      if (interstitialAd != null) {
-        adShow();
-        Future.delayed(Duration(seconds: 1), () {
-          createInterstitialAd();
-        });
-        print("📺 Interstitial reklam gösterildi ➜ Sayfa $newPage (Interval: $adInterval)");
-      }
+      adShow(bypassCooldown: true);
     }
   }
 
@@ -227,6 +252,15 @@ class PDFViewerComponentState extends State<PDFViewerComponent> {
     _connectivityTimer?.cancel();
     _overlayEntry?.remove();
     _pdfViewerController?.dispose();
+    if (widget.deleteLocalFileOnDispose && _resolvedLocalPath != null) {
+      final pathToDelete = _resolvedLocalPath!;
+      Future.microtask(() async {
+        try {
+          final f = File(pathToDelete);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      });
+    }
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -372,6 +406,83 @@ class PDFViewerComponentState extends State<PDFViewerComponent> {
     );
   }
 
+  Widget _buildPdfContent() {
+    void handlePageChanged(PdfPageChangedDetails details) {
+      sharedPreferences.setInt(_pagePrefsKey, details.newPageNumber);
+      _onPageChangedWithAds(details.newPageNumber);
+      _updateLibraryProgress(details.newPageNumber);
+    }
+
+    void handleSelectionChanged(PdfTextSelectionChangedDetails details) {
+      if (details.selectedText == null && _overlayEntry != null) {
+        _overlayEntry!.remove();
+        _overlayEntry = null;
+      } else if (details.selectedText != null && _overlayEntry == null) {
+        _showContextMenu(context, details);
+      }
+    }
+
+    void handleLoadFailed(PdfDocumentLoadFailedDetails details) {
+      toast(details.description);
+    }
+
+    final localPath = _resolvedLocalPath;
+    if (localPath != null) {
+      return _buildFilteredViewer(
+        SfPdfViewer.file(
+          File(localPath),
+          key: _pdfViewerKey,
+          controller: _pdfViewerController,
+          otherSearchTextHighlightColor: primaryColor,
+          enableTextSelection: true,
+          pageLayoutMode: PdfPageLayoutMode.continuous,
+          scrollDirection: _scrollDirection,
+          canShowPaginationDialog: true,
+          canShowScrollStatus: true,
+          onPageChanged: handlePageChanged,
+          onTextSelectionChanged: handleSelectionChanged,
+          onDocumentLoadFailed: handleLoadFailed,
+        ),
+      );
+    }
+
+    if (widget.fileBytes != null) {
+      return _buildFilteredViewer(
+        SfPdfViewer.memory(
+          widget.fileBytes!,
+          key: _pdfViewerKey,
+          controller: _pdfViewerController,
+          otherSearchTextHighlightColor: primaryColor,
+          enableTextSelection: true,
+          pageLayoutMode: PdfPageLayoutMode.continuous,
+          scrollDirection: _scrollDirection,
+          canShowPaginationDialog: true,
+          canShowScrollStatus: true,
+          onPageChanged: handlePageChanged,
+          onTextSelectionChanged: handleSelectionChanged,
+          onDocumentLoadFailed: handleLoadFailed,
+        ),
+      );
+    }
+
+    return _buildFilteredViewer(
+      SfPdfViewer.network(
+        widget.url.validate(),
+        key: _pdfViewerKey,
+        controller: _pdfViewerController,
+        otherSearchTextHighlightColor: primaryColor,
+        enableTextSelection: true,
+        pageLayoutMode: PdfPageLayoutMode.continuous,
+        scrollDirection: _scrollDirection,
+        canShowPaginationDialog: true,
+        canShowScrollStatus: true,
+        onPageChanged: handlePageChanged,
+        onTextSelectionChanged: handleSelectionChanged,
+        onDocumentLoadFailed: handleLoadFailed,
+      ),
+    );
+  }
+
   Widget _buildFilteredViewer(Widget viewer) {
     if (_readingTheme == 'dark') {
       return Container(color: Colors.black, child: ColorFiltered(colorFilter: _darkFilter, child: viewer));
@@ -471,66 +582,8 @@ class PDFViewerComponentState extends State<PDFViewerComponent> {
 
       body: Stack(
         children: [
-          // PDF Viewer
-          widget.fileBytes != null
-            ? _buildFilteredViewer(SfPdfViewer.memory(
-                widget.fileBytes!,
-                key: _pdfViewerKey,
-                controller: _pdfViewerController,
-                otherSearchTextHighlightColor: primaryColor,
-                enableTextSelection: true,
-                pageLayoutMode: PdfPageLayoutMode.continuous,
-                scrollDirection: _scrollDirection,
-                canShowPaginationDialog: true,
-                canShowScrollStatus: true,
-                onPageChanged: (PdfPageChangedDetails details) async {
-                  SharedPreferences prefs = await SharedPreferences.getInstance();
-                  prefs.setInt("last_page_local_${widget.title}", details.newPageNumber);
-                  print("💾 Son sayfa kaydedildi: ${details.newPageNumber}");
-                  _onPageChangedWithAds(details.newPageNumber);
-                  _updateLibraryProgress(details.newPageNumber);
-                },
-                onTextSelectionChanged: (PdfTextSelectionChangedDetails details) {
-                  if (details.selectedText == null && _overlayEntry != null) {
-                    _overlayEntry!.remove();
-                    _overlayEntry = null;
-                  } else if (details.selectedText != null && _overlayEntry == null) {
-                    _showContextMenu(context, details);
-                  }
-                },
-                onDocumentLoadFailed: (PdfDocumentLoadFailedDetails details) {
-                  toast(details.description);
-                },
-              ))
-            : _buildFilteredViewer(SfPdfViewer.network(
-                widget.url.validate(),
-                key: _pdfViewerKey,
-                controller: _pdfViewerController,
-                otherSearchTextHighlightColor: primaryColor,
-                enableTextSelection: true,
-                pageLayoutMode: PdfPageLayoutMode.continuous,
-                scrollDirection: _scrollDirection,
-                canShowPaginationDialog: true,
-                canShowScrollStatus: true,
-                onPageChanged: (PdfPageChangedDetails details) async {
-                  SharedPreferences prefs = await SharedPreferences.getInstance();
-                  prefs.setInt("last_page_${widget.url}", details.newPageNumber);
-                  print("💾 Son sayfa kaydedildi: ${details.newPageNumber}");
-                  _onPageChangedWithAds(details.newPageNumber);
-                  _updateLibraryProgress(details.newPageNumber);
-                },
-                onTextSelectionChanged: (PdfTextSelectionChangedDetails details) {
-                  if (details.selectedText == null && _overlayEntry != null) {
-                    _overlayEntry!.remove();
-                    _overlayEntry = null;
-                  } else if (details.selectedText != null && _overlayEntry == null) {
-                    _showContextMenu(context, details);
-                  }
-                },
-                onDocumentLoadFailed: (PdfDocumentLoadFailedDetails details) {
-                  toast(details.description);
-                },
-              )),
+          // PDF Viewer: prefer SfPdfViewer.file (zero MethodChannel byte copy / OOM fix)
+          _buildPdfContent(),
 
           // 🛡️ Anti-Offline Overlay (yalnız jetonla açılan kitablarda)
           if (widget.isUnlockedWithCoins && _isOffline)

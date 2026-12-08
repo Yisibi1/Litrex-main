@@ -95,7 +95,7 @@ class SBehavior extends ScrollBehavior {
 }
 
 String parseHtmlStringWidget(String? htmlString) {
-  return parse(parse(htmlString).body!.text).documentElement!.text;
+  return parseHtmlString(htmlString);
 }
 
 AppBar customAppBarWidget(
@@ -154,7 +154,15 @@ extension DoubleExtensions on double? {
 }
 
 String parseHtmlString(String? htmlString) {
-  return parse(parse(htmlString).body!.text).documentElement!.text;
+  if (htmlString == null || htmlString.isEmpty) return '';
+  if (!htmlString.contains('<') && !htmlString.contains('&')) {
+    return htmlString;
+  }
+  final first = parse(htmlString).body?.text ?? htmlString;
+  if (!first.contains('<') && !first.contains('&')) {
+    return first;
+  }
+  return parse(first).documentElement?.text ?? first;
 }
 
 Future<void> launch(String url, {bool forceWebView = false}) async {

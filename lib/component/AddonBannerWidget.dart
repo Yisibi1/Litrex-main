@@ -16,12 +16,9 @@ class AddonBannerWidget extends StatelessWidget {
     String bannerImage = getStringAsync(ADDON_BANNER_IMAGE);
     String bannerUrl = getStringAsync(ADDON_BANNER_URL);
 
-    // Əgər admin paneldən daxil edilməyibsə default dəyərlər:
-    if (bannerImage.isEmpty) {
-      bannerImage = 'https://i.ibb.co/3s7s6sK/litrex-addon-banner.png';
-    }
+    // Yalnız admin paneldən aktiv banner verilibsə göstər (hardcoded kənar URL yoxdur)
     if (bannerUrl.isEmpty) {
-      bannerUrl = 'https://olibrary.space/';
+      return const SizedBox.shrink();
     }
 
     return Container(

@@ -71,22 +71,50 @@ Future<Response> buildHttpResponse(String endPoint, {HttpMethod method = HttpMet
     var headers = buildHeaderTokens(endPoint: endPoint);
     Uri url = buildBaseUrl(endPoint);
 
-    Response response;
+    final int maxAttempts = method == HttpMethod.GET ? 2 : 1;
+    Object? lastError;
 
-    if (method == HttpMethod.POST) {
-      log('Request: $request');
-      response = await http.post(url, body: jsonEncode(request), headers: headers);
-    } else if (method == HttpMethod.DELETE) {
-      response = await delete(url, headers: headers);
-    } else if (method == HttpMethod.PUT) {
-      response = await put(url, body: jsonEncode(request), headers: headers);
-    } else {
-      response = await get(url, headers: headers);
+    for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        Response response;
+        if (method == HttpMethod.POST) {
+          log('Request: $request');
+          response = await http.post(url, body: jsonEncode(request), headers: headers).timeout(const Duration(seconds: 25));
+        } else if (method == HttpMethod.DELETE) {
+          response = await delete(url, headers: headers).timeout(const Duration(seconds: 25));
+        } else if (method == HttpMethod.PUT) {
+          response = await put(url, body: jsonEncode(request), headers: headers).timeout(const Duration(seconds: 25));
+        } else {
+          response = await get(url, headers: headers).timeout(const Duration(seconds: 25));
+        }
+
+        // Validate GET JSON completeness so truncated chunked responses auto-retry cleanly
+        if (method == HttpMethod.GET && attempt < maxAttempts && response.statusCode.isSuccessful()) {
+          final trimmed = response.body.trimRight();
+          if (trimmed.isEmpty || (!trimmed.endsWith('}') && !trimmed.endsWith(']'))) {
+            log('Truncated GET response on $endPoint (attempt $attempt), retrying...');
+            await Future.delayed(const Duration(milliseconds: 350));
+            continue;
+          }
+        }
+
+        final preview = response.body.length > 600
+            ? '${response.body.substring(0, 600)}... (${response.body.length} chars)'
+            : response.body;
+        log('Response ($method): ${response.statusCode} $preview');
+
+        return response;
+      } catch (e) {
+        lastError = e;
+        if (attempt < maxAttempts) {
+          log('Transient HTTP error on $endPoint (attempt $attempt): $e — retrying...');
+          await Future.delayed(const Duration(milliseconds: 400));
+          continue;
+        }
+        rethrow;
+      }
     }
-
-    log('Response ($method): ${response.statusCode} ${response.body}');
-
-    return response;
+    throw lastError ?? errorInternetNotAvailable;
   } else {
     throw errorInternetNotAvailable;
   }

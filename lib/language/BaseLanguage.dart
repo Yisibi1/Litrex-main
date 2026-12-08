@@ -287,4 +287,47 @@ abstract class BaseLanguage {
   String get lblVipExclusiveBadge;
   String get lblSubscribeToUnlock;
   String get lblCoinsNotAccepted;
+
+  // Support Ticket Center (default English fallbacks for all locales)
+  String get lblSupportCenter => "Support Center";
+  String get lblNewTicket => "New Support Ticket";
+  String get lblCreateFirstTicket => "Create Your First Ticket";
+  String get lblNoTicketsYet => "No support tickets yet";
+  String get lblNoTicketsDesc => "Need help with your account, books, or subscription? Open a ticket and chat directly with our team.";
+  String get lblLoginRequiredForSupport => "Sign in to access Support Center";
+  String get lblLoginRequiredForSupportDesc => "Please sign in to create tickets and view replies from our support team.";
+  String get lblSignInNow => "Sign In";
+  String get lblTicketAll => "All";
+  String get lblTicketOpen => "Open";
+  String get lblTicketAnswered => "Answered";
+  String get lblTicketClosed => "Closed";
+  String get lblTicketCategory => "Category";
+  String get lblCatGeneral => "General";
+  String get lblCatTechnical => "Technical";
+  String get lblCatPayment => "Payment / Premium";
+  String get lblCatBookRequest => "Book Request";
+  String get lblCatAccount => "Account";
+  String get lblTicketCreated => "Support ticket created!";
+  String get lblTypeYourReply => "Write a reply...";
+  String get lblCloseTicket => "Close Ticket";
+  String get lblCloseTicketConfirm => "Mark this support ticket as resolved and close it?";
+  String get lblTicketClosedMsg => "Ticket closed.";
+  String get lblTicketClosedHint => "This ticket is closed. Sending a new message will reopen it.";
+  String get lblSupportTeam => "Litrex Support";
+  String get lblNewReply => "New Reply";
+
+  // Retention: Push Permission Pre-Dialog & Streak Freeze
+  String get lblPushSoftTitle => "Enable Notifications";
+  String get lblPushSoftDesc => "Turn on notifications for reading streak alerts and reminders to continue right where you left off.";
+  String get lblPushSoftAllow => "Turn On";
+  String get lblPushSoftLater => "Not Now";
+  String get lblStreakFreezeTitle => "Streak Freeze";
+  String get lblStreakFreezeDesc => "Automatically protects your streak if you miss 1 day so your chain never breaks.";
+  String get lblStreakFreezeBuyBtn => "Buy with Coins";
+  String get lblStreakFreezeMaxReached => "Max Limit Reached";
+  String get lblStreakFreezeBought => "Streak Freeze purchased!";
+  String get lblStreakFreezeUsedTitle => "Streak Freeze Used!";
+  String get lblStreakFreezeUsedMsg => "Your Streak Freeze was activated and kept your reading streak alive!";
+  String get lblStreakFreezeNeedCoins => "Not enough coins. Would you like to get more coins?";
+  String get lblStreakFreezeOwned => "Protected Days";
 }

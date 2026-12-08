@@ -1,11 +1,15 @@
 package com.litrex.ebook
 
 import android.content.Context
+import android.os.Build
+import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.view.WindowCompat
 import com.google.android.gms.ads.nativead.NativeAd
 import com.google.android.gms.ads.nativead.NativeAdView
 import io.flutter.embedding.android.FlutterActivity
@@ -13,13 +17,19 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugins.googlemobileads.GoogleMobileAdsPlugin
 import io.flutter.plugins.googlemobileads.GoogleMobileAdsPlugin.NativeAdFactory
 
-import android.os.Bundle
-import android.view.WindowManager
-
-class MainActivity: FlutterActivity() {
+class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Enable backward-compatible Edge-to-Edge across Android 10-16 without deprecated Window color APIs
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+        }
         super.onCreate(savedInstanceState)
-        // window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) // Now controlled by Flutter
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -54,8 +64,7 @@ class ListTileNativeAdFactory(val context: Context) : NativeAdFactory {
             (this.headlineView as TextView).text = nativeAd.headline
             (this.bodyView as TextView).text = nativeAd.body
             (this.callToActionView as Button).text = nativeAd.callToAction
-            
-            // Set Icon
+
             if (nativeAd.icon != null) {
                 iconView.setImageDrawable(nativeAd.icon!!.drawable)
                 iconView.visibility = View.VISIBLE

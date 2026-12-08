@@ -14,13 +14,27 @@ const fbBannerIdIos = "YOUR_FACEBOOK_BANNER_ID_IOS";
 const fbInterstitialId = "YOUR_FACEBOOK_INTERSTITIAL_ID";
 const fbInterstitialIdIos = "YOUR_FACEBOOK_INTERSTITIAL_ID_IOS";
 
-//AdmobId
-const adMobBannerId = "ca-app-pub-3940256099942544/6300978111"; // Test ID
-const adMobInterstitialId = "ca-app-pub-3940256099942544/1033173712"; // Test ID
-const adMobBannerIdIos = "ca-app-pub-3940256099942544/2934735716"; // Test ID
-const adMobInterstitialIdIos = "ca-app-pub-3940256099942544/4411468910"; // Test ID
-const adMobRewardedId = "ca-app-pub-3940256099942544/5224354917"; // Test ID
-const adMobRewardedIdIos = "ca-app-pub-3940256099942544/1712485313"; // Test ID
+// Production AdMob Unit IDs (fallback before dashboard adsconfiguration loads)
+const adMobBannerId = "ca-app-pub-2970306107465777/7229016697";
+const adMobInterstitialId = "ca-app-pub-2970306107465777/3860617329";
+const adMobNativeId = "ca-app-pub-2970306107465777/4585793055";
+const adMobRewardedId = "ca-app-pub-2970306107465777/7070208369";
+
+const adMobBannerIdIos = "ca-app-pub-2970306107465777/4298180107";
+const adMobInterstitialIdIos = "ca-app-pub-2970306107465777/7019375502";
+const adMobNativeIdIos = "ca-app-pub-2970306107465777/9290315624";
+const adMobRewardedIdIos = "ca-app-pub-2970306107465777/9070823777";
+
+// Official Google AdMob Test IDs (used automatically in kDebugMode only)
+const adMobTestBannerId = "ca-app-pub-3940256099942544/6300978111";
+const adMobTestInterstitialId = "ca-app-pub-3940256099942544/1033173712";
+const adMobTestNativeId = "ca-app-pub-3940256099942544/2247696110";
+const adMobTestRewardedId = "ca-app-pub-3940256099942544/5224354917";
+
+const adMobTestBannerIdIos = "ca-app-pub-3940256099942544/2934735716";
+const adMobTestInterstitialIdIos = "ca-app-pub-3940256099942544/4411468910";
+const adMobTestNativeIdIos = "ca-app-pub-3940256099942544/3986624511";
+const adMobTestRewardedIdIos = "ca-app-pub-3940256099942544/1712485313";
 
 const mOneSignalID = 'fa92acd8-f88e-4d26-9077-7836bade6c9b';
 
@@ -98,24 +112,33 @@ const ThemeModeSystem = 2;
 String isGoogleAds = "admob";
 String isFacebookAds = "facebook";
 
-String adsInterval = getStringAsync(INTERSTITIAL_ADS_INTERVAL);
+// Live getters so ad config saved by getDashboard() takes effect immediately on first session
+String get adsInterval {
+  final raw = getStringAsync(INTERSTITIAL_ADS_INTERVAL).trim();
+  return raw.isNotEmpty ? raw : '2';
+}
 
-String mSearchBannerAds = getStringAsync(BANNER_AD_BOOK_SEARCH);
-String mAuthorBannerAds = getStringAsync(BANNER_AD_AUTHOR_LIST);
-String mAuthorDetailBannerAds = getStringAsync(BANNER_AD_AUTHOR_DETAIL);
-String mWebBannerAds = getStringAsync(BANNER_AD_BOOK_DETAIL);
-String mViewAllBannerAds = getStringAsync(BANNER_AD_BOOK_LIST);
-String mCategoryViewAllBannerAds = getStringAsync(BANNER_AD_CATEGORY_LIST);
+int get interstitialAdsIntervalCount {
+  final parsed = int.tryParse(adsInterval);
+  if (parsed == null || parsed < 1) return 2;
+  return parsed > 50 ? 50 : parsed;
+}
 
-String mCategoryViewAllInterstitialAds = getStringAsync(
-  INTERSTITIAL_AD_CATEGORY_LIST,
-);
-String mWebInterstitialAds = getStringAsync(INTERSTITIAL_AD_BOOK_DETAIL);
-String mAuthorListInterstitialAds = getStringAsync(INTERSTITIAL_AD_AUTHOR_LIST);
-String mAuthorDetailInterstitialAds = getStringAsync(
-  INTERSTITIAL_AD_AUTHOR_DETAIL,
-);
-String mViewAllInterstitialAds = getStringAsync(INTERSTITIAL_AD_BOOK_LIST);
+String get mSearchBannerAds => getStringAsync(BANNER_AD_BOOK_SEARCH);
+String get mAuthorBannerAds => getStringAsync(BANNER_AD_AUTHOR_LIST);
+String get mAuthorDetailBannerAds => getStringAsync(BANNER_AD_AUTHOR_DETAIL);
+String get mWebBannerAds => getStringAsync(BANNER_AD_BOOK_DETAIL);
+String get mViewAllBannerAds => getStringAsync(BANNER_AD_BOOK_LIST);
+String get mCategoryViewAllBannerAds => getStringAsync(BANNER_AD_CATEGORY_LIST);
+
+String get mCategoryViewAllInterstitialAds =>
+    getStringAsync(INTERSTITIAL_AD_CATEGORY_LIST);
+String get mWebInterstitialAds => getStringAsync(INTERSTITIAL_AD_BOOK_DETAIL);
+String get mAuthorListInterstitialAds =>
+    getStringAsync(INTERSTITIAL_AD_AUTHOR_LIST);
+String get mAuthorDetailInterstitialAds =>
+    getStringAsync(INTERSTITIAL_AD_AUTHOR_DETAIL);
+String get mViewAllInterstitialAds => getStringAsync(INTERSTITIAL_AD_BOOK_LIST);
 
 final String chooseTopicList = 'chooseTopicList';
 

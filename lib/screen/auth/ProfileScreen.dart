@@ -613,10 +613,11 @@ class ProfileScreenState extends State<ProfileScreen> {
 
   void _showDeleteAccountDialog() {
     final passwordController = TextEditingController();
+    final needsPassword = authStore.requiresPasswordForDelete;
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: radius(16)),
         title: Text(language.lblDeleteAccount, style: boldTextStyle(size: 18, color: Colors.red)),
         content: Column(
@@ -624,48 +625,55 @@ class ProfileScreenState extends State<ProfileScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(language.lblDeleteAccountWarning, style: primaryTextStyle(size: 14)),
-            16.height,
-            TextField(
-              controller: passwordController,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: language.lblPassword,
-                hintText: language.lblEnterPasswordToConfirm,
-                border: OutlineInputBorder(borderRadius: radius(12)),
-                contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            if (needsPassword) ...[
+              16.height,
+              TextField(
+                controller: passwordController,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: language.lblPassword,
+                  hintText: language.lblEnterPasswordToConfirm,
+                  border: OutlineInputBorder(borderRadius: radius(12)),
+                  contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                ),
               ),
-            ),
+            ],
           ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: Text(language.lblCancel, style: primaryTextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
             onPressed: () async {
-              if (passwordController.text.isEmpty) {
+              if (needsPassword && passwordController.text.isEmpty) {
                 toast(language.lblPleaseEnterPassword);
                 return;
               }
-              
-              Navigator.pop(context);
-              
+
+              Navigator.pop(dialogContext);
+
               setState(() => isLoading = true);
               try {
-                final response = await deleteAccount(password: passwordController.text);
-                
+                final response = await deleteAccount(
+                  password: needsPassword ? passwordController.text : '',
+                  confirm: true,
+                );
+
                 if (response['success'] == true) {
                   await authStore.logout();
                   toast(language.lblAccountDeleted);
-                  LoginScreen().launch(context, isNewTask: true);
+                  if (mounted) {
+                    LoginScreen().launch(context, isNewTask: true);
+                  }
                 } else {
                   toast(response['message'] ?? language.lblSomethingWentWrong);
                 }
               } catch (e) {
                 toast(e.toString());
               } finally {
-                setState(() => isLoading = false);
+                if (mounted) setState(() => isLoading = false);
               }
             },
             style: ElevatedButton.styleFrom(

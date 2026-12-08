@@ -1,10 +1,10 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import '../main.dart';
 import '../model/CoinPackageModel.dart';
 import '../network/RestApis.dart';
+import '../utils/CoinPurchaseService.dart';
 import '../utils/Extensions/Commons.dart';
 import '../utils/Extensions/decorations.dart';
 import '../utils/Extensions/int_extensions.dart';
@@ -28,28 +28,21 @@ class CoinPurchaseScreen extends StatefulWidget {
 
 class _CoinPurchaseScreenState extends State<CoinPurchaseScreen> {
   final InAppPurchase _inAppPurchase = InAppPurchase.instance;
-  StreamSubscription<List<PurchaseDetails>>? _subscription;
 
   List<CoinPackage> _packages = [];
   Map<String, ProductDetails> _productDetailsBySku = {};
   bool _isStoreAvailable = false;
   bool _isLoading = true;
-  String? _purchasingSku;
 
   @override
   void initState() {
     super.initState();
-    _subscription = _inAppPurchase.purchaseStream.listen(
-      _onPurchaseUpdate,
-      onDone: () => _subscription?.cancel(),
-      onError: (e) => _log('Purchase stream error: $e'),
-    );
+    CoinPurchaseService.instance.initialize();
     _loadPackagesAndProducts();
   }
 
   @override
   void dispose() {
-    _subscription?.cancel();
     super.dispose();
   }
 
@@ -84,6 +77,7 @@ class _CoinPurchaseScreenState extends State<CoinPurchaseScreen> {
       }
 
       final skuSet = packages.map((p) => p.sku!).where((s) => s.isNotEmpty).toSet();
+      CoinPurchaseService.instance.registerCoinSkus(skuSet);
       if (skuSet.isEmpty) {
         setState(() {
           _packages = packages;
@@ -117,88 +111,12 @@ class _CoinPurchaseScreenState extends State<CoinPurchaseScreen> {
     }
   }
 
-  void _onPurchaseUpdate(List<PurchaseDetails> purchaseDetailsList) async {
-    for (final details in purchaseDetailsList) {
-      _log('Purchase status: ${details.status} product=${details.productID}');
-
-      if (details.status == PurchaseStatus.pending) {
-        if (mounted) setState(() => _purchasingSku = details.productID);
-        toast('Ödeme işleniyor...');
-        continue;
-      }
-
-      if (details.status == PurchaseStatus.error) {
-        if (mounted) setState(() => _purchasingSku = null);
-        toast('Ödeme hatası: ${details.error?.message ?? "Bilinmeyen"}');
-        continue;
-      }
-
-      if (details.status == PurchaseStatus.canceled) {
-        if (mounted) setState(() => _purchasingSku = null);
-        toast('İşlem iptal edildi.');
-        continue;
-      }
-
-      if (details.status == PurchaseStatus.purchased || details.status == PurchaseStatus.restored) {
-        if (authStore.authToken.validate().isEmpty) {
-          toast('Oturum açmanız gerekiyor.');
-          if (mounted) setState(() => _purchasingSku = null);
-          continue;
-        }
-
-        final token = details.verificationData.serverVerificationData;
-        if (token.isEmptyOrNull) {
-          toast('Doğrulama verisi alınamadı.');
-          if (mounted) setState(() => _purchasingSku = null);
-          continue;
-        }
-
-        try {
-          final res = await verifyCoinPurchase(
-            purchaseToken: token,
-            productId: details.productID,
-            orderId: details.purchaseID ?? '',
-            purchaseTime: details.transactionDate ?? '',
-          );
-
-          if (res['success'] == true && res['new_balance'] != null) {
-            int newCoins = res['new_balance'] is int
-                ? res['new_balance'] as int
-                : int.tryParse(res['new_balance'].toString()) ?? authStore.coins;
-                
-            authStore.coins = newCoins;
-            setValue('COINS', newCoins);
-            if (authStore.currentUser != null) {
-              authStore.currentUser!.coins = newCoins;
-            }
-            toast(res['message'] ?? 'Jetonlar hesabınıza eklendi.');
-            if (details.pendingCompletePurchase) {
-              await _inAppPurchase.completePurchase(details);
-            }
-          } else {
-            toast(res['message'] ?? 'Doğrulama başarısız.');
-          }
-        } catch (e) {
-          toast('Doğrulama hatası: $e');
-        }
-
-        if (mounted) setState(() => _purchasingSku = null);
-      }
-    }
-  }
-
   void _buyPackage(CoinPackage package, ProductDetails? product) {
     if (product == null) {
       toast('Bu paket mağazada bulunamadı.');
       return;
     }
-    if (_purchasingSku != null) {
-      toast('Lütfen mevcut işlemin bitmesini bekleyin.');
-      return;
-    }
-
-    setState(() => _purchasingSku = product.id);
-    _inAppPurchase.buyConsumable(purchaseParam: PurchaseParam(productDetails: product));
+    CoinPurchaseService.instance.buyCoinProduct(product);
   }
 
   @override
@@ -298,12 +216,15 @@ class _CoinPurchaseScreenState extends State<CoinPurchaseScreen> {
                         );
                       }
 
-                      return Column(
-                        children: visiblePackages.map((pkg) {
-                          final product = pkg.sku != null ? _productDetailsBySku[pkg.sku] : null;
-                          final price = product?.price ?? pkg.displayPrice ?? '—';
-                          final isPurchasing = _purchasingSku == pkg.sku;
-                          final canBuy = _isStoreAvailable && product != null && !isPurchasing;
+                      return ValueListenableBuilder<String?>(
+                        valueListenable: CoinPurchaseService.instance.purchasingSku,
+                        builder: (_, activeSku, __) {
+                          return Column(
+                            children: visiblePackages.map((pkg) {
+                              final product = pkg.sku != null ? _productDetailsBySku[pkg.sku] : null;
+                              final price = product?.price ?? pkg.displayPrice ?? '—';
+                              final isPurchasing = activeSku == pkg.sku;
+                              final canBuy = _isStoreAvailable && product != null && activeSku == null;
 
                           return Container(
                             margin: EdgeInsets.only(bottom: 12),
@@ -391,12 +312,47 @@ class _CoinPurchaseScreenState extends State<CoinPurchaseScreen> {
                               ),
                             ),
                           );
-                        }).toList(),
+                            }).toList(),
+                          );
+                        },
                       );
                     },
                   ),
 
-                  24.height,
+                  16.height,
+
+                  // Ödenmiş ama geciken jetonları manuel kontrol/kurtarma butonu
+                  ValueListenableBuilder<bool>(
+                    valueListenable: CoinPurchaseService.instance.isRestoring,
+                    builder: (_, restoring, __) {
+                      return SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: restoring
+                              ? null
+                              : () => CoinPurchaseService.instance.restorePendingCoinPurchases(),
+                          icon: restoring
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: primaryColor),
+                                )
+                              : Icon(Icons.refresh_rounded, size: 18, color: primaryColor),
+                          label: Text(
+                            restoring ? 'Kontrol ediliyor...' : 'Ödenen Jetonları Kontrol Et',
+                            style: boldTextStyle(size: 13, color: primaryColor),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            side: BorderSide(color: primaryColor.withValues(alpha: 0.4)),
+                            shape: RoundedRectangleBorder(borderRadius: radius(12)),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+
+                  16.height,
 
                   // İade edilmez uyarısı
                   Container(

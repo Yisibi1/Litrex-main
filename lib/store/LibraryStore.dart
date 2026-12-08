@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../model/DashboardResponse.dart';
 import '../utils/Extensions/shared_pref.dart';
+import '../utils/RetentionService.dart';
 
 enum LibraryStatus { reading, completed, want_to_read }
 
@@ -103,7 +104,7 @@ class LibraryStore extends ChangeNotifier {
       _books[index].currentPage = currentPage;
       if (totalPages > 0) _books[index].totalPages = totalPages;
       _books[index].lastReadDate = DateTime.now();
-      
+
       if (currentPage >= totalPages && totalPages > 0) {
         _books[index].status = LibraryStatus.completed;
       } else {
@@ -119,6 +120,67 @@ class LibraryStore extends ChangeNotifier {
       ));
     }
     _saveLibrary();
+
+    // Only sync built-in catalog books (addonSource == null) with 10s debounce
+    if (book.addonSource == null || book.addonSource!.isEmpty) {
+      RetentionService.instance.scheduleProgressSync(book, currentPage, totalPages);
+    }
+  }
+
+  /// Merge reading progress fetched from server (keeps whichever lastReadDate is newer)
+  Future<void> mergeServerProgress(List<Map<String, dynamic>> serverItems) async {
+    if (serverItems.isEmpty) return;
+    bool changed = false;
+
+    for (final item in serverItems) {
+      final rawBook = item['book'];
+      if (rawBook is! Map) continue;
+
+      final book = Book.fromJson(Map<String, dynamic>.from(rawBook));
+      if (book.id == null || book.id!.isEmpty) continue;
+
+      final int serverPage = item['current_page'] is int
+          ? item['current_page'] as int
+          : int.tryParse('${item['current_page'] ?? 0}') ?? 0;
+      final int serverTotal = item['total_pages'] is int
+          ? item['total_pages'] as int
+          : int.tryParse('${item['total_pages'] ?? 0}') ?? 0;
+      final DateTime serverDate =
+          DateTime.tryParse('${item['last_read_at'] ?? ''}') ?? DateTime.now();
+      final LibraryStatus serverStatus =
+          (item['status']?.toString() == 'completed')
+              ? LibraryStatus.completed
+              : LibraryStatus.reading;
+
+      final int idx = _books.indexWhere(
+        (b) => b.book.id == book.id && (b.book.addonSource == null || b.book.addonSource!.isEmpty),
+      );
+
+      if (idx >= 0) {
+        if (serverDate.isAfter(_books[idx].lastReadDate)) {
+          _books[idx].currentPage = serverPage;
+          if (serverTotal > 0) _books[idx].totalPages = serverTotal;
+          _books[idx].status = serverStatus;
+          _books[idx].lastReadDate = serverDate;
+          changed = true;
+        }
+      } else {
+        _books.add(
+          LibraryBook(
+            book: book,
+            status: serverStatus,
+            currentPage: serverPage,
+            totalPages: serverTotal,
+            lastReadDate: serverDate,
+          ),
+        );
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      await _saveLibrary();
+    }
   }
 
   void removeBook(String bookId) {

@@ -1,4 +1,3 @@
-import 'package:facebook_audience_network/facebook_audience_network.dart';
 import 'package:flutter/material.dart';
 import '../component/BookmarkComponent.dart';
 import '../utils/Extensions/Widget_extensions.dart';
@@ -41,42 +40,62 @@ class AuthorDetailScreenState extends State<AuthorDetailScreen> {
   }
 
   Future<void> init() async {
-    //
-    var request = {'author_id': widget.data.id};
-    getAuthorBook(request).then((res) {
+    final String? rawId = widget.data.id?.trim();
+    final String cleanName = (widget.data.name ?? '')
+        .split('\n(Eklenti:')
+        .first
+        .trim();
 
-      mBookList = res;
+    if (rawId != null && rawId.isNotEmpty && rawId != 'null') {
+      var request = {'author_id': rawId};
+      getAuthorBook(request).then((res) {
+        mBookList = res;
+        if (res.isNotEmpty) {
+          mBookList = res.where((book) => book.authorId == rawId).toList();
+          print("Filtered to ${mBookList.length} books after client-side filtering");
+        }
+        setState(() {});
+      }).catchError((error) {
+        print("Error fetching author books: $error");
+        mBookList = [];
+        setState(() {});
+      }).whenComplete(() {
+        if (cleanName.isNotEmpty) {
+          _fetchAddonBooks(cleanName);
+        }
+      });
+    } else if (cleanName.isNotEmpty) {
+      // Eklenti kitabından gələn yazar (daxili numeric author_id yoxdur):
+      // həm bütün eklentilərdən, həm də daxili kataloq axtarışından yazarın kitablarını çək
+      _fetchBuiltInBooksByAuthorName(cleanName);
+      _fetchAddonBooks(cleanName);
+    }
 
-      if (res.isNotEmpty) {
-
-        mBookList = res.where((book) => book.authorId == widget.data.id.toString()).toList();
-
-        print("Filtered to ${mBookList.length} books after client-side filtering");
-
-      }
-
-      setState(() {});
-
-    }).catchError((error) {
-
-      print("Error fetching author books: $error");
-
-      mBookList = [];
-
-      setState(() {});
-
-    }).whenComplete(() {
-      if (widget.data.name != null && widget.data.name!.isNotEmpty) {
-        _fetchAddonBooks(widget.data.name!);
-      }
-    });
-
-    FacebookAudienceNetwork.init(
-      testingId: FACEBOOK_KEY,
-      iOSAdvertiserTrackingEnabled: true,
-    );
+    ensureFacebookAdsInitialized();
 
     if (mAuthorDetailInterstitialAds == '1') loadInterstitialAds();
+  }
+
+  Future<void> _fetchBuiltInBooksByAuthorName(String authorName) async {
+    try {
+      final res = await getFilterBooks(searchText: authorName, page: 1);
+      final target = authorName.toLowerCase();
+      final matched = res.where((b) {
+        final bn = (b.authorName ?? '').toLowerCase();
+        return bn.contains(target);
+      }).toList();
+      if (matched.isNotEmpty && mounted) {
+        setState(() {
+          for (final b in matched) {
+            if (!mBookList.any((existing) => existing.id == b.id)) {
+              mBookList.add(b);
+            }
+          }
+        });
+      }
+    } catch (e) {
+      log("Built-in author name search error: $e");
+    }
   }
 
   Future<void> _fetchAddonBooks(String authorName) async {
@@ -140,7 +159,7 @@ class AuthorDetailScreenState extends State<AuthorDetailScreen> {
   @override
   void dispose() {
     if (mAuthorDetailInterstitialAds == '1') {
-      if (mAdShowAuthorDetailCount < int.parse(adsInterval)) {
+      if (mAdShowAuthorDetailCount < interstitialAdsIntervalCount) {
         mAdShowAuthorDetailCount++;
       } else {
         mAdShowAuthorDetailCount = 0;
@@ -226,6 +245,7 @@ class AuthorDetailScreenState extends State<AuthorDetailScreen> {
                 Text(language.lblBooksBy, style: boldTextStyle(size: 20)).paddingOnly(left: 16),
                 8.height,
                 HorizontalList(
+                    height: 292,
                     itemCount: mBookList.length,
                     padding: EdgeInsets.symmetric(horizontal: 12, vertical: 0),
                     itemBuilder: (BuildContext context1, int index) {

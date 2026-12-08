@@ -10,6 +10,8 @@ class UserModel {
   int? isPremium;
   String? status;
   int? coins;
+  String? loginType;
+  bool? hasPassword;
 
 
   UserModel({
@@ -24,6 +26,8 @@ class UserModel {
     this.isPremium,
     this.status,
     this.coins,
+    this.loginType,
+    this.hasPassword,
   });
 
 
@@ -41,6 +45,10 @@ class UserModel {
       isPremium: (json['is_premium'] == 1 || json['is_premium'] == '1' || json['is_premium'] == true || json['is_premium'] == 'true') ? 1 : 0,
       status: json['status']?.toString(),
       coins: json['coins'] != null ? int.tryParse(json['coins'].toString()) ?? 0 : 0,
+      loginType: json['login_type']?.toString(),
+      hasPassword: json.containsKey('has_password')
+          ? (json['has_password'] == true || json['has_password'] == 1 || json['has_password'] == '1')
+          : null,
     );
   }
 
@@ -57,6 +65,8 @@ class UserModel {
       'is_premium': isPremium,
       'status': status,
       'coins': coins,
+      'login_type': loginType,
+      'has_password': hasPassword,
     };
   }
 }

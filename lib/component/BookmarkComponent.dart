@@ -40,6 +40,31 @@ class BookmarkComponentState extends State<BookmarkComponent> {
     if (mounted) super.setState(fn);
   }
 
+  bool get _isAddonBook {
+    final src = widget.data.addonSource?.trim() ?? '';
+    return src.isNotEmpty && src != 'external_file';
+  }
+
+  Widget _buildAddonBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xD90F172A),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.22), width: 0.8),
+        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 1))],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.extension_rounded, color: Color(0xFF38BDF8), size: 11),
+          3.width,
+          Text("Eklenti", style: boldTextStyle(color: Colors.white, size: 9)),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return widget.isSlider == false
@@ -56,7 +81,14 @@ class BookmarkComponentState extends State<BookmarkComponent> {
                       borderRadius: BorderRadius.only(topLeft: radiusCircular(defaultRadius), bottomLeft: radiusCircular(defaultRadius)),
                       backgroundColor: primaryColor.withOpacity(0.2),
                     ),
-                    child: cachedImage(widget.data.logo, fit: BoxFit.fill)).cornerRadiusWithClipRRectOnly(topLeft:defaultRadius.toInt(),bottomLeft: defaultRadius.toInt() ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        cachedImage(widget.data.logo, fit: BoxFit.fill),
+                        if (_isAddonBook)
+                          Positioned(top: 6, left: 6, child: _buildAddonBadge()),
+                      ],
+                    )).cornerRadiusWithClipRRectOnly(topLeft:defaultRadius.toInt(),bottomLeft: defaultRadius.toInt() ),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.max,
@@ -103,7 +135,14 @@ class BookmarkComponentState extends State<BookmarkComponent> {
                     height: 180,
                     decoration: boxDecorationWithRoundedCornersWidget(
                         borderRadius: BorderRadius.only(topLeft: radiusCircular(defaultRadius), topRight: radiusCircular(defaultRadius)), backgroundColor: primaryColor.withOpacity(0.2)),
-                    child: cachedImage(widget.data.logo, fit: BoxFit.fill).cornerRadiusWithClipRRectOnly(topRight: defaultRadius.toInt(),topLeft: defaultRadius.toInt())),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        cachedImage(widget.data.logo, fit: BoxFit.fill).cornerRadiusWithClipRRectOnly(topRight: defaultRadius.toInt(),topLeft: defaultRadius.toInt()),
+                        if (_isAddonBook)
+                          Positioned(top: 6, left: 6, child: _buildAddonBadge()),
+                      ],
+                    )),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.max,

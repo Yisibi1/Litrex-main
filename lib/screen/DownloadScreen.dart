@@ -188,20 +188,47 @@ class DownloadScreenState extends State<DownloadScreen> {
        return;
     }
 
-    // Decrypt and Open
+    // Decrypt in background Isolate to temp file and open via SfPdfViewer.file (zero OOM / zero ANR)
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => Center(
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: appStore.isDarkModeOn ? const Color(0xFF1A1A2E) : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: CircularProgressIndicator(color: primaryColor),
+        ),
+      ),
+    );
+
     try {
-      final bytes = await OfflineReadingService().getDecryptedBook(book.id, isPremiumUser: authStore.isPremiumUser);
-      if (bytes != null) {
+      final decryptedFile = await OfflineReadingService().getDecryptedBookFile(
+        book.id,
+        isPremiumUser: authStore.isPremiumUser,
+      );
+      if (mounted) Navigator.pop(context);
+      if (decryptedFile != null && mounted) {
         PDFViewerComponent(
-          title: book.bookName ?? language.lblUnknownTitle, 
-          url: "", // Not used when bytes provided
-          fileBytes: bytes,
-          book: Book(id: book.id.toString(), name: book.bookName, authorName: book.authorName, logo: book.bookImage)
+          title: book.bookName ?? language.lblUnknownTitle,
+          url: '',
+          localFilePath: decryptedFile.path,
+          deleteLocalFileOnDispose: true,
+          book: Book(
+            id: book.id.toString(),
+            name: book.bookName,
+            authorName: book.authorName,
+            logo: book.bookImage,
+          ),
         ).launch(context);
       } else {
         toast(language.lblErrorOpeningBook);
       }
     } catch (e) {
+      if (mounted) Navigator.pop(context);
       toast("${language.lblSomethingWentWrong}: $e");
     }
   }

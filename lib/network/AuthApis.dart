@@ -1,10 +1,39 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:http/http.dart';
 import '../main.dart';
 import '../model/UserModel.dart';
 import '../network/NetworkUtils.dart';
 import '../utils/constant.dart';
+
+Map<String, String>? _cachedDeviceMeta;
+
+/// Platform ve cihaz modeli bilgisini önbellekli olarak döner
+Future<Map<String, String>> getDeviceMetadata() async {
+  if (_cachedDeviceMeta != null) return _cachedDeviceMeta!;
+  String platform = Platform.isAndroid
+      ? 'android'
+      : (Platform.isIOS ? 'ios' : Platform.operatingSystem.toLowerCase());
+  String model = '';
+  try {
+    final deviceInfo = DeviceInfoPlugin();
+    if (Platform.isAndroid) {
+      final info = await deviceInfo.androidInfo;
+      final brand = info.brand.trim();
+      final m = info.model.trim();
+      model = m.toLowerCase().startsWith(brand.toLowerCase()) ? m : '$brand $m'.trim();
+    } else if (Platform.isIOS) {
+      final info = await deviceInfo.iosInfo;
+      model = info.utsname.machine.isNotEmpty ? info.utsname.machine : info.model;
+    }
+  } catch (_) {}
+  _cachedDeviceMeta = {
+    'device_platform': platform,
+    'device_model': model,
+  };
+  return _cachedDeviceMeta!;
+}
 
 /// Kullanıcı Girişi
 Future<AuthResponse> loginUser({
@@ -12,6 +41,7 @@ Future<AuthResponse> loginUser({
   required String password,
   String? deviceId,
 }) async {
+  final meta = await getDeviceMetadata();
   final response = await buildHttpResponse(
     'auth/login.php',
     method: HttpMethod.POST,
@@ -19,6 +49,8 @@ Future<AuthResponse> loginUser({
       'email': email,
       'password': password,
       if (deviceId != null) 'device_id': deviceId,
+      'device_platform': meta['device_platform'],
+      if ((meta['device_model'] ?? '').isNotEmpty) 'device_model': meta['device_model'],
     },
   );
   return AuthResponse.fromJson(await handleResponse(response));
@@ -32,6 +64,7 @@ Future<AuthResponse> registerUser({
   String? phone,
   String? deviceId,
 }) async {
+  final meta = await getDeviceMetadata();
   final response = await buildHttpResponse(
     'auth/register.php',
     method: HttpMethod.POST,
@@ -41,6 +74,8 @@ Future<AuthResponse> registerUser({
       'password': password,
       if (phone != null && phone.isNotEmpty) 'phone': phone,
       if (deviceId != null) 'device_id': deviceId,
+      'device_platform': meta['device_platform'],
+      if ((meta['device_model'] ?? '').isNotEmpty) 'device_model': meta['device_model'],
     },
   );
   return AuthResponse.fromJson(await handleResponse(response));
@@ -159,13 +194,15 @@ Future<void> logoutUser() async {
 
 /// Hesabı Sil
 Future<Map<String, dynamic>> deleteAccount({
-  required String password,
+  String password = '',
+  bool confirm = true,
 }) async {
   final response = await buildHttpResponse(
     'auth/delete_account.php',
     method: HttpMethod.POST,
     request: {
       'password': password,
+      'confirm': confirm,
     },
   );
   return await handleResponse(response);
@@ -230,6 +267,7 @@ Future<AuthResponse> googleLogin({
   String? photoUrl,
   String? deviceId,
 }) async {
+  final meta = await getDeviceMetadata();
   final response = await buildHttpResponse(
     'auth/google_login.php',
     method: HttpMethod.POST,
@@ -239,6 +277,8 @@ Future<AuthResponse> googleLogin({
       if (idToken != null) 'id_token': idToken,
       if (photoUrl != null) 'photo_url': photoUrl,
       if (deviceId != null) 'device_id': deviceId,
+      'device_platform': meta['device_platform'],
+      if ((meta['device_model'] ?? '').isNotEmpty) 'device_model': meta['device_model'],
     },
   );
   return AuthResponse.fromJson(await handleResponse(response));
@@ -251,6 +291,7 @@ Future<AuthResponse> appleLogin({
   required String appleId,
   String? deviceId,
 }) async {
+  final meta = await getDeviceMetadata();
   final response = await buildHttpResponse(
     'auth/apple_login.php',
     method: HttpMethod.POST,
@@ -259,6 +300,8 @@ Future<AuthResponse> appleLogin({
       'name': displayName,
       'apple_id': appleId,
       if (deviceId != null) 'device_id': deviceId,
+      'device_platform': meta['device_platform'],
+      if ((meta['device_model'] ?? '').isNotEmpty) 'device_model': meta['device_model'],
     },
   );
   return AuthResponse.fromJson(await handleResponse(response));
@@ -284,4 +327,89 @@ Future<Map<String, dynamic>> checkStreak() async {
     method: HttpMethod.GET,
   );
   return await handleResponse(response);
+}
+
+/// Aktivite Heartbeat (DAU/WAU/MAU + cihaz meta)
+Future<Map<String, dynamic>> sendHeartbeat({
+  required String devicePlatform,
+  required String deviceModel,
+  required String appVersion,
+  bool? pushEnabled,
+  int? sourcesCount,
+}) async {
+  final response = await buildHttpResponse(
+    'app/heartbeat.php',
+    method: HttpMethod.POST,
+    request: {
+      'device_platform': devicePlatform,
+      'device_model': deviceModel,
+      'app_version': appVersion,
+      if (pushEnabled != null) 'push_enabled': pushEnabled,
+      if (sourcesCount != null) 'sources_count': sourcesCount,
+    },
+  );
+  return Map<String, dynamic>.from(await handleResponse(response));
+}
+
+/// Okuma ilerleyişini sunucuya senkronize et (Yalnızca dahili katalog kitapları)
+Future<Map<String, dynamic>> syncReadingProgress(List<Map<String, dynamic>> items) async {
+  final response = await buildHttpResponse(
+    'books/progress_sync.php',
+    method: HttpMethod.POST,
+    request: {
+      'items': items,
+    },
+  );
+  return Map<String, dynamic>.from(await handleResponse(response));
+}
+
+/// Sunucudaki okuma ilerleyişini getir ("Devam Et" geri yükleme)
+Future<Map<String, dynamic>> getReadingProgress() async {
+  final response = await buildHttpResponse(
+    'books/progress_list.php',
+    method: HttpMethod.GET,
+  );
+  return Map<String, dynamic>.from(await handleResponse(response));
+}
+
+/// Push bildirimi tıklandığında dahili katalog kitabını getir
+Future<Map<String, dynamic>> getBookForPush(int bookId) async {
+  final response = await buildHttpResponse(
+    'books/progress_list.php?book_id=$bookId',
+    method: HttpMethod.GET,
+  );
+  return Map<String, dynamic>.from(await handleResponse(response));
+}
+
+/// Push bildirimi açılma kaydı
+Future<Map<String, dynamic>> reportPushOpened({
+  int? pushLogId,
+  String? pushType,
+  int? bookId,
+}) async {
+  final response = await buildHttpResponse(
+    'app/push_opened.php',
+    method: HttpMethod.POST,
+    request: {
+      if (pushLogId != null && pushLogId > 0) 'push_log_id': pushLogId,
+      if (pushType != null && pushType.isNotEmpty) 'push_type': pushType,
+      if (bookId != null && bookId > 0) 'book_id': bookId,
+    },
+  );
+  return Map<String, dynamic>.from(await handleResponse(response));
+}
+
+/// Jeton ile Seri Dondurma satın al
+Future<Map<String, dynamic>> buyStreakFreeze() async {
+  final response = await buildHttpResponse(
+    'coins/buy_streak_freeze.php',
+    method: HttpMethod.POST,
+    request: {},
+  );
+  if (response.statusCode == 400) {
+    try {
+      return Map<String, dynamic>.from(jsonDecode(response.body));
+    } catch (_) {}
+  }
+  return Map<String, dynamic>.from(await handleResponse(response));
 }

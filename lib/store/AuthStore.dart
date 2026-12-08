@@ -3,6 +3,7 @@ import '../model/UserModel.dart';
 import '../utils/Extensions/shared_pref.dart';
 import '../utils/constant.dart';
 import '../utils/OfflineReadingService.dart';
+import '../utils/RetentionService.dart';
 
 part 'AuthStore.g.dart';
 
@@ -27,11 +28,25 @@ abstract class _AuthStore with Store {
   @computed
   bool get isPremiumUser => currentUser?.isPremium == 1;
 
+  bool get requiresPasswordForDelete {
+    final lt = (currentUser?.loginType ?? getStringAsync('USER_LOGIN_TYPE')).toLowerCase().trim();
+    if (lt == 'apple' || lt == 'google') return false;
+    if (currentUser?.hasPassword == false) return false;
+    final email = (currentUser?.email ?? '').toLowerCase().trim();
+    if (email.endsWith('@apple.id') || email.endsWith('@privaterelay.appleid.com')) {
+      return false;
+    }
+    return true;
+  }
+
 
   @action
   Future<void> setLoggedIn(bool val) async {
     isLoggedIn = val;
     await setValue(IS_LOGGED_IN, val);
+    if (val && (currentUser?.id ?? 0) > 0) {
+      RetentionService.instance.onUserAuthenticated(currentUser!.id!);
+    }
   }
 
   @action
@@ -50,6 +65,12 @@ abstract class _AuthStore with Store {
       await setValue('IS_PREMIUM', user.isPremium ?? 0);
       await setValue('STATUS', user.status ?? 'active');
       await setValue('COINS', user.coins ?? 0);
+      if (user.loginType != null && user.loginType!.isNotEmpty) {
+        await setValue('USER_LOGIN_TYPE', user.loginType!);
+      }
+      if (user.hasPassword != null) {
+        await setValue('USER_HAS_PASSWORD', user.hasPassword! ? '1' : '0');
+      }
       coins = user.coins ?? 0;
 
     }
@@ -79,13 +100,19 @@ abstract class _AuthStore with Store {
         isPremium: getIntAsync('IS_PREMIUM'),
         status: getStringAsync('STATUS', defaultValue: 'active'),
         coins: getIntAsync('COINS'),
+        loginType: getStringAsync('USER_LOGIN_TYPE'),
+        hasPassword: getStringAsync('USER_HAS_PASSWORD').isEmpty
+            ? null
+            : getStringAsync('USER_HAS_PASSWORD') == '1',
       );
       coins = getIntAsync('COINS');
+      RetentionService.instance.onAppOpen();
     }
   }
 
   @action
   Future<void> logout() async {
+    RetentionService.instance.resetUser();
     isLoggedIn = false;
     currentUser = null;
     authToken = null;
@@ -101,6 +128,8 @@ abstract class _AuthStore with Store {
     await setValue('IS_PREMIUM', 0);
     await setValue('STATUS', '');
     await setValue('COINS', 0);
+    await setValue('USER_LOGIN_TYPE', '');
+    await setValue('USER_HAS_PASSWORD', '');
     coins = 0;
 
   }

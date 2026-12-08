@@ -1,14 +1,12 @@
 // lib/component/NativeAdWidget.dart
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
-import 'package:flutter/foundation.dart';
-import '../main.dart'; // To access authStore
-import '../utils/constant.dart';
+import '../main.dart';
 import '../utils/Extensions/context_extensions.dart';
-
-import 'dart:io';
 import '../utils/Extensions/shared_pref.dart';
-import '../utils/Extensions/string_extensions.dart';
+import '../utils/constant.dart';
+import 'AdMobComponent.dart';
 
 class NativeAdWidget extends StatefulWidget {
   const NativeAdWidget({super.key});
@@ -24,71 +22,73 @@ class _NativeAdWidgetState extends State<NativeAdWidget> {
   @override
   void initState() {
     super.initState();
-    if (!authStore.isPremiumUser) {
+    if (!authStore.isPremiumUser && getStringAsync(ADD_TYPE) != NONE) {
       _loadNativeAd();
     }
   }
 
-  String _getAdUnitId() {
-    String? adId;
-    if (Platform.isIOS) {
-      adId = getStringAsync(ADMOB_NATIVE_ID_IOS);
-    } else {
-      adId = getStringAsync(ADMOB_NATIVE_ID);
-    }
-
-    if (adId.validate().isNotEmpty) {
-      return adId;
-    }
-
-    return 'ca-app-pub-2970306107465777/4585793055';
-  }
-
   void _loadNativeAd() {
-     _nativeAd = NativeAd(
-      adUnitId: _getAdUnitId(),
-      factoryId: 'listTileFactory',
-      request: AdRequest(),
-      listener: NativeAdListener(
-        onAdLoaded: (_) {
-          print('Native Ad loaded successfully');
-          if (mounted) setState(() => _isLoaded = true);
-        },
-        onAdFailedToLoad: (ad, err) {
-          print('Native Ad failed to load: $err');
-          ad.dispose();
-        },
-      ),
-    )..load();
+    final adUnitId = getNativeAdUnitId();
+    if (adUnitId == null || adUnitId.isEmpty) return;
+
+    final listener = NativeAdListener(
+      onAdLoaded: (_) {
+        if (mounted) setState(() => _isLoaded = true);
+      },
+      onAdFailedToLoad: (ad, err) {
+        debugPrint('Native Ad failed to load: $err');
+        ad.dispose();
+        _nativeAd = null;
+      },
+    );
+
+    if (Platform.isIOS) {
+      // iOS uses Google Mobile Ads built-in NativeTemplateStyle (no custom Swift factory needed).
+      _nativeAd = NativeAd(
+        adUnitId: adUnitId,
+        request: const AdRequest(),
+        listener: listener,
+        nativeTemplateStyle: NativeTemplateStyle(
+          templateType: TemplateType.small,
+          cornerRadius: 12.0,
+        ),
+      )..load();
+    } else {
+      // Android uses the custom XML factory registered in MainActivity.kt.
+      _nativeAd = NativeAd(
+        adUnitId: adUnitId,
+        factoryId: 'listTileFactory',
+        request: const AdRequest(),
+        listener: listener,
+      )..load();
+    }
   }
 
   @override
   void dispose() {
     _nativeAd?.dispose();
+    _nativeAd = null;
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (authStore.isPremiumUser) return SizedBox.shrink();
-    if (!_isLoaded || _nativeAd == null) return SizedBox.shrink();
+    if (authStore.isPremiumUser) return const SizedBox.shrink();
+    if (!_isLoaded || _nativeAd == null) return const SizedBox.shrink();
 
-    // Native Ad Container
-    // We rely on the Android Implementation (XML) to layout the ad components.
-    // This Container provides the size constraint for the NativeAd.
     return Container(
-      height: 160, 
-      margin: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      height: Platform.isIOS ? 120 : 160,
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
         color: context.cardColor,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
-           BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, spreadRadius: 0)
-        ]
+          BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 4, spreadRadius: 0),
+        ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
-        child: AdWidget(ad: _nativeAd!)
+        child: AdWidget(ad: _nativeAd!),
       ),
     );
   }

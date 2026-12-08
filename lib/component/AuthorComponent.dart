@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../utils/Extensions/context_extensions.dart';
 import '../utils/Extensions/int_extensions.dart';
 import '../utils/Extensions/text_styles.dart';
+import '../utils/appWidget.dart';
 import '../utils/images.dart';
 import '../model/DashboardResponse.dart';
 
@@ -44,9 +45,11 @@ class AuthorComponentState extends State<AuthorComponent> {
         margin: EdgeInsets.only(right: widget.isSlider == true ? 8 : 0),
         child: Column(
           children: [
-            widget.data.imageUrl != null && widget.data.imageUrl!.isNotEmpty
-                ? CircleAvatar(backgroundImage: NetworkImage(widget.data.imageUrl!), radius: 55, backgroundColor: context.cardColor)
-                : CircleAvatar(backgroundImage: AssetImage(ic_placeholder), radius: 55, backgroundColor: context.cardColor),
+            ClipOval(
+              child: widget.data.imageUrl != null && widget.data.imageUrl!.isNotEmpty
+                  ? cachedImage(widget.data.imageUrl!, height: 110, width: 110, fit: BoxFit.cover)
+                  : Image.asset(ic_placeholder, height: 110, width: 110, fit: BoxFit.cover),
+            ),
             4.height,
             Text(widget.data.name!.split('\n(Eklenti:').first.trim(), style: primaryTextStyle(), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
           ],

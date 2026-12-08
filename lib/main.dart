@@ -22,6 +22,7 @@ import '../utils/Extensions/int_extensions.dart';
 import '../utils/appWidget.dart';
 import '../utils/colors.dart';
 import '../utils/constant.dart';
+import '../utils/RetentionService.dart';
 import 'package:flutter/material.dart';
 import 'package:onesignal_flutter/onesignal_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -111,7 +112,10 @@ void oneSignalData() {
   OneSignal.consentRequired(false);
 
   OneSignal.initialize(mOneSignalID);
-  OneSignal.Notifications.requestPermission(true);
+  // Bildirim izni ilk kitap açıldığında yumuşak ön-diyalog ile istenir (RetentionService)
+  OneSignal.Notifications.addClickListener((event) {
+    RetentionService.instance.handlePushClick(event.notification.additionalData);
+  });
 
   OneSignal.Notifications.addForegroundWillDisplayListener((event) {
     print('NOTIFICATION WILL DISPLAY LISTENER CALLED WITH: ${event.notification.jsonRepresentation()}');
@@ -131,12 +135,21 @@ class _MyAppState extends State<MyApp> {
   late StreamSubscription<ConnectivityResult> connectivitySubscription;
   late AppLinks _appLinks;
   StreamSubscription<Uri>? _linkSubscription;
+  AppLifecycleListener? _lifecycleListener;
 
   @override
   void initState() {
     super.initState();
     init();
     initDeepLinks();
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () {
+        RetentionService.instance.onAppResumed();
+      },
+      onInactive: () {
+        RetentionService.instance.flushPendingProgress();
+      },
+    );
   }
 
   void initDeepLinks() async {
@@ -162,88 +175,7 @@ class _MyAppState extends State<MyApp> {
 
   void _handleDeepLink(Uri uri) {
     log("Received Deep Link: $uri");
-    if (uri.scheme == 'olib' && uri.host == 'addon') {
-      final String? addonUrl = uri.queryParameters['url'];
-      if (addonUrl != null && addonUrl.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _showAddonPromptDialog(addonUrl);
-        });
-      }
-    }
-  }
-
-  void _showAddonPromptDialog(String addonUrl) {
-    final context = navigatorKey.currentContext;
-    if (context == null) return;
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(language.lblAddNewAddon, style: boldTextStyle(size: 18)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(language.lblEnterManifestUrl, style: secondaryTextStyle()),
-            12.height,
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.grey.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                addonUrl,
-                style: primaryTextStyle(size: 13, fontFamily: 'monospace'),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(language.lblCancel, style: primaryTextStyle(color: Colors.grey)),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              List<String> urls = getStringListAsync('addon_urls') ?? [];
-              
-              // Migrate legacy url if exists
-              String legacyUrl = getStringAsync('addon_url');
-              if (legacyUrl.isNotEmpty && !urls.contains(legacyUrl)) {
-                urls.add(legacyUrl);
-                await setValue('addon_urls', urls);
-                await setValue('addon_url', '');
-              }
-
-              if (urls.contains(addonUrl)) {
-                toast(language.lblUrlAlreadyExists);
-                return;
-              }
-
-              if (urls.length >= 5) {
-                toast(language.lblMaxAddonsLimit);
-                return;
-              }
-
-              urls.add(addonUrl);
-              await setValue('addon_urls', urls);
-              toast(language.lblAddonAddedSuccess);
-              
-              // Refresh app by restarting Dashboard
-              Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (context) => DashboardScreen()), (route) => false);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: primaryColor,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            child: Text(language.lblYes, style: boldTextStyle(color: Colors.white, size: 14)),
-          ),
-        ],
-      ),
-    );
+    tryHandleAddonDeepLink(uri.toString());
   }
 
   void init() async {
@@ -268,6 +200,7 @@ class _MyAppState extends State<MyApp> {
   void dispose() {
     connectivitySubscription.cancel();
     _linkSubscription?.cancel();
+    _lifecycleListener?.dispose();
     super.dispose();
   }
 
@@ -295,4 +228,138 @@ class _MyAppState extends State<MyApp> {
       );
     });
   }
+}
+
+/// Parses `olib://addon?url=...` and Android `intent://addon?url=...#Intent;scheme=olib;...` links
+/// from OS deep links, OneSignal push notifications, and in-app WebViews.
+bool tryHandleAddonDeepLink(String rawUrl) {
+  final trimmed = rawUrl.trim();
+  if (trimmed.isEmpty) return false;
+
+  final lower = trimmed.toLowerCase();
+  Uri? uri;
+  if (lower.startsWith('olib://addon')) {
+    uri = Uri.tryParse(trimmed);
+  } else if (lower.startsWith('intent://addon') && lower.contains('scheme=olib')) {
+    final hashIdx = trimmed.indexOf('#Intent');
+    final beforeIntent = hashIdx > 0 ? trimmed.substring(0, hashIdx) : trimmed;
+    uri = Uri.tryParse('olib://' + beforeIntent.substring('intent://'.length));
+  }
+
+  if (uri == null || uri.scheme != 'olib' || uri.host != 'addon') return false;
+
+  final String? addonUrl = uri.queryParameters['url']?.trim();
+  if (addonUrl == null || addonUrl.isEmpty) return false;
+
+  final parsedTarget = Uri.tryParse(addonUrl);
+  if (parsedTarget == null ||
+      (parsedTarget.scheme != 'http' && parsedTarget.scheme != 'https') ||
+      parsedTarget.host.isEmpty) {
+    return false;
+  }
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    showAddonPromptDialog(addonUrl);
+  });
+  return true;
+}
+
+void showAddonPromptDialog(String addonUrl, {int retryCount = 0}) {
+  final context = navigatorKey.currentContext;
+  if (context == null) {
+    if (retryCount < 6) {
+      Future.delayed(const Duration(milliseconds: 400), () {
+        showAddonPromptDialog(addonUrl, retryCount: retryCount + 1);
+      });
+    }
+    return;
+  }
+
+  final parsed = Uri.tryParse(addonUrl);
+  final displayHost = (parsed != null && parsed.host.isNotEmpty) ? parsed.host : addonUrl;
+
+  showDialog(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text(language.lblAddNewAddon, style: boldTextStyle(size: 18)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(language.lblEnterManifestUrl, style: secondaryTextStyle()),
+          12.height,
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.grey.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(displayHost, style: boldTextStyle(size: 14)),
+                4.height,
+                Text(
+                  addonUrl,
+                  style: secondaryTextStyle(size: 11, fontFamily: 'monospace'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: Text(language.lblCancel, style: primaryTextStyle(color: Colors.grey)),
+        ),
+        ElevatedButton(
+          onPressed: () async {
+            Navigator.pop(dialogContext);
+            List<String> urls = getStringListAsync('addon_urls') ?? [];
+
+            String legacyUrl = getStringAsync('addon_url');
+            if (legacyUrl.isNotEmpty && !urls.contains(legacyUrl)) {
+              urls.add(legacyUrl);
+              await setValue('addon_urls', urls);
+              await setValue('addon_url', '');
+            }
+
+            if (urls.contains(addonUrl)) {
+              toast(language.lblUrlAlreadyExists);
+              return;
+            }
+
+            if (urls.length >= 5) {
+              toast(language.lblMaxAddonsLimit);
+              return;
+            }
+
+            urls.add(addonUrl);
+            await setValue('addon_urls', urls);
+            toast(language.lblAddonAddedSuccess);
+
+            RetentionService.instance.onAppResumed(force: true).ignore();
+
+            final nav = navigatorKey.currentState;
+            if (nav != null) {
+              nav.pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => DashboardScreen()),
+                (route) => false,
+              );
+            }
+          },
+          style: ElevatedButton.styleFrom(
+            backgroundColor: primaryColor,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          child: Text(language.lblYes, style: boldTextStyle(color: Colors.white, size: 14)),
+        ),
+      ],
+    ),
+  );
 }

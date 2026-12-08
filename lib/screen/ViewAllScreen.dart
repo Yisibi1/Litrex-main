@@ -9,7 +9,6 @@ import '../utils/appWidget.dart';
 import '../utils/constant.dart';
 import '../component/NativeAdWidget.dart';
 
-import 'package:facebook_audience_network/facebook_audience_network.dart';
 import 'package:flutter/material.dart';
 import '../main.dart';
 import '../model/DashboardResponse.dart';
@@ -50,10 +49,7 @@ class ViewAllScreenState extends State<ViewAllScreen> {
     scrollController.addListener(() {
       scrollHandler();
     });
-    FacebookAudienceNetwork.init(
-      testingId: FACEBOOK_KEY,
-      iOSAdvertiserTrackingEnabled: true,
-    );
+    ensureFacebookAdsInitialized();
     if (widget.isCategory == true) {
       if (mCategoryViewAllInterstitialAds == '1') loadInterstitialAds();
     } else {
@@ -77,7 +73,7 @@ class ViewAllScreenState extends State<ViewAllScreen> {
   void dispose() {
     if (widget.isCategory == true) {
       if (mCategoryViewAllInterstitialAds == '1') {
-        if (mAdShowCategoryListCount < int.parse(adsInterval)) {
+        if (mAdShowCategoryListCount < interstitialAdsIntervalCount) {
           mAdShowCategoryListCount++;
         } else {
           mAdShowCategoryListCount = 0;
@@ -86,7 +82,7 @@ class ViewAllScreenState extends State<ViewAllScreen> {
       }
     } else {
       if (mViewAllInterstitialAds == '1') {
-        if (mAdShowBookListCount < int.parse(adsInterval)) {
+        if (mAdShowBookListCount < interstitialAdsIntervalCount) {
           mAdShowBookListCount++;
         } else {
           mAdShowBookListCount = 0;

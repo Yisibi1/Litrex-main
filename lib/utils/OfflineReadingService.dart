@@ -1,15 +1,65 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:isolate';
 
 import 'package:dio/dio.dart';
 import 'package:encrypt/encrypt.dart' as encrypt;
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../main.dart';
 import '../model/OfflineBookModel.dart';
 import '../model/DashboardResponse.dart';
 import '../utils/Extensions/string_extensions.dart';
+
+/// Pure top-level AES-CBC encryption helper (safe to run inside Isolate.run).
+/// Disk format is 100% identical to legacy format: [16-byte IV][AES-CBC PKCS7 ciphertext].
+/// Uses pure `Uint8List` (zero boxed `List<int>` allocation / zero DRT_AllocateArray spikes).
+Uint8List encryptBytesPure(Uint8List plainBytes, Uint8List keyBytes, {Uint8List? fixedIvBytes}) {
+  final key = encrypt.Key(keyBytes);
+  final iv = fixedIvBytes != null ? encrypt.IV(fixedIvBytes) : encrypt.IV.fromSecureRandom(16);
+  final encrypter = encrypt.Encrypter(encrypt.AES(key));
+  final encrypted = encrypter.encryptBytes(plainBytes, iv: iv);
+  final cipherBytes = encrypted.bytes;
+
+  final combined = Uint8List(iv.bytes.length + cipherBytes.length);
+  combined.setRange(0, iv.bytes.length, iv.bytes);
+  combined.setRange(iv.bytes.length, combined.length, cipherBytes);
+  return combined;
+}
+
+/// Pure top-level AES-CBC decryption helper (safe to run inside Isolate.run).
+/// Returns `Uint8List` directly without intermediate `List<int>` concatenation.
+Uint8List decryptBytesPure(Uint8List combinedBytes, Uint8List keyBytes) {
+  if (combinedBytes.length <= 16) {
+    throw const FormatException('Encrypted payload too short');
+  }
+  final ivBytes = Uint8List.sublistView(combinedBytes, 0, 16);
+  final cipherBytes = Uint8List.sublistView(combinedBytes, 16);
+
+  final key = encrypt.Key(keyBytes);
+  final iv = encrypt.IV(ivBytes);
+  final encrypter = encrypt.Encrypter(encrypt.AES(key));
+  final decrypted = encrypter.decryptBytes(encrypt.Encrypted(cipherBytes), iv: iv);
+  return decrypted is Uint8List ? decrypted : Uint8List.fromList(decrypted);
+}
+
+void _encryptFileIsolate(String rawPath, String encPath, Uint8List keyBytes) {
+  final rawBytes = File(rawPath).readAsBytesSync();
+  final combined = encryptBytesPure(rawBytes, keyBytes);
+  File(encPath).writeAsBytesSync(combined, flush: true);
+}
+
+void _decryptFileIsolate(String encPath, String outPdfPath, Uint8List keyBytes) {
+  final combined = File(encPath).readAsBytesSync();
+  final plainBytes = decryptBytesPure(combined, keyBytes);
+  File(outPdfPath).writeAsBytesSync(plainBytes, flush: true);
+}
+
+Uint8List _decryptBytesFromFileIsolate(String encPath, Uint8List keyBytes) {
+  final combined = File(encPath).readAsBytesSync();
+  return decryptBytesPure(combined, keyBytes);
+}
 
 class OfflineReadingService {
   static final OfflineReadingService _instance = OfflineReadingService._internal();
@@ -20,30 +70,36 @@ class OfflineReadingService {
 
   OfflineReadingService._internal();
 
-  final _storage = FlutterSecureStorage();
+  final _storage = const FlutterSecureStorage();
   final _dio = Dio();
   static const _keyStorageKey = 'offline_book_key';
   static const _booksPrefsKey = 'offline_books_list';
+  static const _tempDecryptedPrefix = 'litrex_dec_';
 
-  // Initialize/Get Encryption Key
-  Future<encrypt.Key> _getOrGenerateKey() async {
-    String? keyString = await _storage.read(key: _keyStorageKey);
+  Uint8List? _cachedKeyBytes;
+
+  // Initialize/Get Encryption Key (cached in memory after first read)
+  Future<Uint8List> _getOrGenerateKeyBytes() async {
+    if (_cachedKeyBytes != null) return _cachedKeyBytes!;
+    final String? keyString = await _storage.read(key: _keyStorageKey);
     if (keyString == null) {
       final key = encrypt.Key.fromSecureRandom(32);
       await _storage.write(key: _keyStorageKey, value: base64UrlEncode(key.bytes));
-      return key;
+      _cachedKeyBytes = key.bytes;
+      return key.bytes;
     } else {
-      return encrypt.Key(base64Url.decode(keyString));
+      final decoded = Uint8List.fromList(base64Url.decode(keyString));
+      _cachedKeyBytes = decoded;
+      return decoded;
     }
   }
 
   // Get list of downloaded books
   Future<List<OfflineBook>> getDownloadedBooks() async {
-    final prefs = await SharedPreferences.getInstance();
-    final String? booksJson = prefs.getString(_booksPrefsKey);
-    if (booksJson == null) return [];
-    
-    List<dynamic> list = jsonDecode(booksJson);
+    final String? booksJson = sharedPreferences.getString(_booksPrefsKey);
+    if (booksJson == null || booksJson.isEmpty) return [];
+
+    final List<dynamic> list = jsonDecode(booksJson);
     return list.map((e) => OfflineBook.fromJson(e)).toList();
   }
 
@@ -53,43 +109,36 @@ class OfflineReadingService {
     return books.any((b) => b.id == bookId);
   }
 
-  // Download and Encrypt Book
+  // Download directly to temp file and encrypt in a background Isolate (zero UI thread freeze)
   Future<void> downloadBook(Book bookData, String fileUrl, {Function(int, int)? onReceiveProgress}) async {
     final bookId = bookData.id!;
+    File? rawTempFile;
     try {
-      // 1. Download file
-      final response = await _dio.get(
+      final tempDir = await getTemporaryDirectory();
+      final rawPath = '${tempDir.path}/litrex_dl_${bookId}_${DateTime.now().millisecondsSinceEpoch}.tmp';
+      rawTempFile = File(rawPath);
+
+      // 1. Stream download straight to disk (avoids holding full PDF in Dart heap)
+      await _dio.download(
         fileUrl,
-        options: Options(responseType: ResponseType.bytes),
+        rawPath,
         onReceiveProgress: onReceiveProgress,
       );
 
-      final List<int> fileBytes = response.data;
-
-      // 2. Encrypt
-      final key = await _getOrGenerateKey();
-      final iv = encrypt.IV.fromSecureRandom(16);
-      final encrypter = encrypt.Encrypter(encrypt.AES(key));
-
-      final encrypted = encrypter.encryptBytes(fileBytes, iv: iv);
-
-      // 3. Save to App Docs Dir
+      // 2. Encrypt inside a background Isolate using pure Uint8List
+      final keyBytes = await _getOrGenerateKeyBytes();
       final directory = await getApplicationDocumentsDirectory();
-      final filePath = '${directory.path}/book_$bookId.enc';
-      final file = File(filePath);
-      
-      // Store IV + Encrypted Data
-      // We prepend the IV to the file content for easy retrieval
-      final combined = iv.bytes + encrypted.bytes;
-      await file.writeAsBytes(combined);
+      final encPath = '${directory.path}/book_$bookId.enc';
 
-      // 4. Update Local Record
+      await Isolate.run(() => _encryptFileIsolate(rawPath, encPath, keyBytes));
+
+      // 3. Update Local Record
       final books = await getDownloadedBooks();
-      books.removeWhere((b) => b.id == bookId); // Remove if exists (re-download)
-      
+      books.removeWhere((b) => b.id == bookId);
+
       books.add(OfflineBook(
         id: bookId,
-        filePath: filePath,
+        filePath: encPath,
         downloadDate: DateTime.now().toIso8601String(),
         bookName: bookData.name.validate(value: "Book"),
         authorName: bookData.authorName.validate(value: "Unknown Author"),
@@ -99,57 +148,114 @@ class OfflineReadingService {
         unlockExpiry: bookData.unlockExpiresAt,
       ));
 
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_booksPrefsKey, jsonEncode(books.map((b) => b.toJson()).toList()));
-
+      await sharedPreferences.setString(
+        _booksPrefsKey,
+        jsonEncode(books.map((b) => b.toJson()).toList()),
+      );
     } catch (e) {
-      print('Download Failed: $e');
+      debugPrint('Download Failed: $e');
       rethrow;
+    } finally {
+      if (rawTempFile != null) {
+        try {
+          if (await rawTempFile.exists()) {
+            await rawTempFile.delete();
+          }
+        } catch (_) {}
+      }
     }
   }
 
-  // Decrypt Book for Reading
-  Future<Uint8List?> getDecryptedBook(String bookId, {bool isPremiumUser = false}) async {
+  /// Decrypts an offline book inside a background Isolate to a private temp file.
+  /// Opening via SfPdfViewer.file(file) avoids MethodChannel Uint8List copies (OOM crash fix)
+  /// and keeps the Android UI thread 100% responsive (ANR fix).
+  Future<File?> getDecryptedBookFile(String bookId, {bool isPremiumUser = false}) async {
     try {
       final books = await getDownloadedBooks();
-      final book = books.firstWhere((b) => b.id == bookId, orElse: () => OfflineBook(id: '', filePath: '', downloadDate: ''));
+      final book = books.firstWhere(
+        (b) => b.id == bookId,
+        orElse: () => OfflineBook(id: '', filePath: '', downloadDate: ''),
+      );
 
       if (book.id.isEmpty) return null;
 
-      final file = File(book.filePath);
-      if (!await file.exists()) return null;
+      final encFile = File(book.filePath);
+      if (!await encFile.exists()) return null;
 
-      // 24 saatlik erişim kontrolü
+      // 24-hour unlock expiry check for non-premium users
       if (!isPremiumUser && book.isPremium == '1') {
         if (book.unlockExpiry != null) {
           final expiry = DateTime.parse(book.unlockExpiry!);
           if (DateTime.now().isAfter(expiry)) {
-            print("Access expired for book: $bookId");
+            debugPrint('Access expired for book: $bookId');
             return null;
           }
         } else {
-           // Eğer Premium kitabın expiry bilgisi yoksa ve kullanıcı premium değilse (ve jetonla açmamışsa)
-           print("No access for premium book: $bookId");
-           return null;
+          debugPrint('No access for premium book: $bookId');
+          return null;
         }
       }
 
-      final fileBytes = await file.readAsBytes();
-      
-      // Extract IV (first 16 bytes)
-      final ivBytes = fileBytes.sublist(0, 16);
-      final encryptedBytes = fileBytes.sublist(16);
+      final keyBytes = await _getOrGenerateKeyBytes();
+      final tempDir = await getTemporaryDirectory();
+      final outPath = '${tempDir.path}/$_tempDecryptedPrefix${bookId}_${DateTime.now().millisecondsSinceEpoch}.pdf';
 
-      final key = await _getOrGenerateKey();
-      final iv = encrypt.IV(ivBytes);
-      final encrypter = encrypt.Encrypter(encrypt.AES(key));
-
-      final decrypted = encrypter.decryptBytes(encrypt.Encrypted(encryptedBytes), iv: iv);
-      return Uint8List.fromList(decrypted);
-
+      await Isolate.run(() => _decryptFileIsolate(book.filePath, outPath, keyBytes));
+      final outFile = File(outPath);
+      return await outFile.exists() ? outFile : null;
     } catch (e) {
-      print('Decryption Failed: $e');
+      debugPrint('Decryption to file failed: $e');
       return null;
+    }
+  }
+
+  /// Legacy compatibility helper (now also runs in background Isolate)
+  Future<Uint8List?> getDecryptedBook(String bookId, {bool isPremiumUser = false}) async {
+    try {
+      final books = await getDownloadedBooks();
+      final book = books.firstWhere(
+        (b) => b.id == bookId,
+        orElse: () => OfflineBook(id: '', filePath: '', downloadDate: ''),
+      );
+
+      if (book.id.isEmpty) return null;
+      final encFile = File(book.filePath);
+      if (!await encFile.exists()) return null;
+
+      if (!isPremiumUser && book.isPremium == '1') {
+        if (book.unlockExpiry != null) {
+          final expiry = DateTime.parse(book.unlockExpiry!);
+          if (DateTime.now().isAfter(expiry)) return null;
+        } else {
+          return null;
+        }
+      }
+
+      final keyBytes = await _getOrGenerateKeyBytes();
+      return await Isolate.run(() => _decryptBytesFromFileIsolate(book.filePath, keyBytes));
+    } catch (e) {
+      debugPrint('Decryption Failed: $e');
+      return null;
+    }
+  }
+
+  /// Sweep any leftover temporary decrypted PDF files from previous crashed sessions
+  Future<void> cleanupTempDecryptedFiles() async {
+    try {
+      final tempDir = await getTemporaryDirectory();
+      if (!await tempDir.exists()) return;
+      await for (final entity in tempDir.list()) {
+        if (entity is File) {
+          final name = entity.uri.pathSegments.isNotEmpty ? entity.uri.pathSegments.last : '';
+          if (name.startsWith(_tempDecryptedPrefix) || name.startsWith('litrex_dl_')) {
+            try {
+              await entity.delete();
+            } catch (_) {}
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('Temp decrypted cleanup error: $e');
     }
   }
 
@@ -157,17 +263,19 @@ class OfflineReadingService {
   Future<void> removeBook(String bookId) async {
     final books = await getDownloadedBooks();
     final bookIndex = books.indexWhere((b) => b.id == bookId);
-    
+
     if (bookIndex != -1) {
       final book = books[bookIndex];
       final file = File(book.filePath);
       if (await file.exists()) {
         await file.delete();
       }
-      
+
       books.removeAt(bookIndex);
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_booksPrefsKey, jsonEncode(books.map((b) => b.toJson()).toList()));
+      await sharedPreferences.setString(
+        _booksPrefsKey,
+        jsonEncode(books.map((b) => b.toJson()).toList()),
+      );
     }
   }
 
@@ -180,8 +288,8 @@ class OfflineReadingService {
         await file.delete();
       }
     }
-    
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_booksPrefsKey);
+
+    await sharedPreferences.remove(_booksPrefsKey);
+    await cleanupTempDecryptedFiles();
   }
 }

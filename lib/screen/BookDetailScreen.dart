@@ -1,4 +1,3 @@
-import 'package:facebook_audience_network/facebook_audience_network.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_vector_icons/flutter_vector_icons.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
@@ -25,6 +24,7 @@ import 'CoinPurchaseScreen.dart';
 import 'PremiumScreen.dart';
 import '../network/AuthApis.dart';
 import '../utils/Extensions/shared_pref.dart';
+import 'AuthorDetailScreen.dart';
 class BookDetailScreen extends StatefulWidget {
   static String tag = '/BookDetailScreen';
   final Book data;
@@ -48,10 +48,7 @@ class BookDetailScreenState extends State<BookDetailScreen> {
   }
 
   Future<void> init() async {
-    FacebookAudienceNetwork.init(
-      testingId: FACEBOOK_KEY,
-      iOSAdvertiserTrackingEnabled: true,
-    );
+    ensureFacebookAdsInitialized();
     if (mWebInterstitialAds == '1') loadInterstitialAds();
 
     if (widget.data.id != null) {
@@ -68,7 +65,7 @@ class BookDetailScreenState extends State<BookDetailScreen> {
   @override
   void dispose() {
     if (mWebInterstitialAds == '1') {
-      if (mAdShowBookDetailCount < int.parse(adsInterval)) {
+      if (mAdShowBookDetailCount < interstitialAdsIntervalCount) {
         mAdShowBookDetailCount++;
       } else {
         mAdShowBookDetailCount = 0;
@@ -97,9 +94,10 @@ class BookDetailScreenState extends State<BookDetailScreen> {
 
   /// Premium erişim modalını göster
   void _showPremiumAccessModal() {
+    final bool isVipOnly = widget.data.isVip == 1 || (widget.data.coinPrice ?? 0) <= 0;
     final coinPrice = widget.data.coinPrice ?? 20;
     final bookName = widget.data.name.validate();
-    final bool hasEnoughCoins = authStore.coins >= coinPrice;
+    final bool hasEnoughCoins = !isVipOnly && authStore.coins >= coinPrice;
 
     showModalBottomSheet(
       context: context,
@@ -166,14 +164,16 @@ class BookDetailScreenState extends State<BookDetailScreen> {
                         ),
                         16.height,
                         Text(
-                          "Premium İçerik",
+                          isVipOnly ? "VIP Özel İçerik" : "Premium İçerik",
                           style: boldTextStyle(size: 22, color: appStore.isDarkModeOn ? Colors.white : Color(0xFF1A1A2E)),
                         ),
                         8.height,
                         Padding(
                           padding: EdgeInsets.symmetric(horizontal: 32),
                           child: Text(
-                            "\"$bookName\" kitabına erişmek için aşağıdaki seçeneklerden birini tercih edin.",
+                            isVipOnly
+                                ? "\"$bookName\" kitabı yalnızca Premium üyelere özeldir."
+                                : "\"$bookName\" kitabına erişmek için aşağıdaki seçeneklerden birini tercih edin.",
                             style: secondaryTextStyle(size: 13),
                             textAlign: TextAlign.center,
                           ),
@@ -185,7 +185,8 @@ class BookDetailScreenState extends State<BookDetailScreen> {
                   // Divider
                   Divider(height: 1, color: Colors.grey.withOpacity(0.15)),
 
-                  // === OPTION 1: Coin Unlock ===
+                  // === OPTION 1: Coin Unlock (VIP kitaplarda gizlenir) ===
+                  if (!isVipOnly)
                   Container(
                     margin: EdgeInsets.fromLTRB(16, 20, 16, 8),
                     padding: EdgeInsets.all(16),
@@ -355,7 +356,7 @@ class BookDetailScreenState extends State<BookDetailScreen> {
                   ),
 
                   // Yetersiz jeton: reklam veya jeton satın al
-                  if (!hasEnoughCoins)
+                  if (!isVipOnly && !hasEnoughCoins)
                     Padding(
                       padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                       child: Column(
@@ -404,6 +405,7 @@ class BookDetailScreenState extends State<BookDetailScreen> {
                     ),
 
                   // === OR divider ===
+                  if (!isVipOnly)
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: 24, vertical: 14),
                     child: Row(
@@ -416,7 +418,9 @@ class BookDetailScreenState extends State<BookDetailScreen> {
                         Expanded(child: Divider(color: Colors.grey.withOpacity(0.25))),
                       ],
                     ),
-                  ),
+                  )
+                  else
+                    20.height,
 
                   // === OPTION 2: Premium ===
                   GestureDetector(
@@ -484,10 +488,59 @@ class BookDetailScreenState extends State<BookDetailScreen> {
     );
   }
 
+  Future<void> _openOfflineDecryptedBook(bool coinUnlocked) async {
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => Center(
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: appStore.isDarkModeOn ? const Color(0xFF1A1A2E) : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: CircularProgressIndicator(color: primaryColor),
+        ),
+      ),
+    );
+
+    final decryptedFile = await OfflineReadingService().getDecryptedBookFile(
+      widget.data.id!,
+      isPremiumUser: authStore.isPremiumUser,
+    );
+    if (mounted) Navigator.pop(context);
+
+    if (decryptedFile != null && mounted) {
+      PDFViewerComponent(
+        title: widget.data.name.validate(),
+        url: '',
+        localFilePath: decryptedFile.path,
+        deleteLocalFileOnDispose: true,
+        isUnlockedWithCoins: coinUnlocked,
+        book: widget.data,
+      ).launch(context);
+      return;
+    }
+
+    // Fallback to online URL if offline file failed or expired
+    final fallbackUrl = (widget.data.type == 'file' || widget.data.type == 'pdf')
+        ? (widget.data.file ?? '')
+        : (widget.data.url ?? '');
+    if (fallbackUrl.isNotEmpty && mounted) {
+      PDFViewerComponent(
+        title: widget.data.name.validate(),
+        url: fallbackUrl,
+        isUnlockedWithCoins: coinUnlocked,
+        book: widget.data,
+      ).launch(context);
+    }
+  }
+
   /// Kitabı aç (modal olmadan direkt okuma)
   Future<void> _openBook() async {
     // Jetonla açılmış mı? (Premium değil ve isUnlocked ile açılmışsa)
-    final bool _coinUnlocked = widget.data.isPremium == '1' && !authStore.isPremiumUser && widget.data.isUnlocked == true;
+    final bool coinUnlocked = widget.data.isPremium == '1' && !authStore.isPremiumUser && widget.data.isUnlocked == true;
 
     if (widget.data.type == "file" || widget.data.type == "pdf") {
       final file = widget.data.file ?? "";
@@ -499,13 +552,10 @@ class BookDetailScreenState extends State<BookDetailScreen> {
         WebViewScreen(title: widget.data.name.validate(), mInitialUrl: file).launch(context);
       } else {
         if (isDownloaded) {
-          final bytes = await OfflineReadingService().getDecryptedBook(widget.data.id!, isPremiumUser: authStore.isPremiumUser);
-          if (bytes != null) {
-            PDFViewerComponent(title: widget.data.name.validate(), url: "", fileBytes: bytes, isUnlockedWithCoins: _coinUnlocked, book: widget.data).launch(context);
-            return;
-          }
+          await _openOfflineDecryptedBook(coinUnlocked);
+          return;
         }
-        PDFViewerComponent(title: widget.data.name.validate(), url: file, isUnlockedWithCoins: _coinUnlocked, book: widget.data).launch(context);
+        PDFViewerComponent(title: widget.data.name.validate(), url: file, isUnlockedWithCoins: coinUnlocked, book: widget.data).launch(context);
       }
     } else {
       final url = widget.data.url ?? "";
@@ -517,13 +567,10 @@ class BookDetailScreenState extends State<BookDetailScreen> {
         WebViewScreen(title: widget.data.name.validate(), mInitialUrl: url).launch(context);
       } else {
         if (isDownloaded) {
-          final bytes = await OfflineReadingService().getDecryptedBook(widget.data.id!, isPremiumUser: authStore.isPremiumUser);
-          if (bytes != null) {
-            PDFViewerComponent(title: widget.data.name.validate(), url: "", fileBytes: bytes, isUnlockedWithCoins: _coinUnlocked, book: widget.data).launch(context);
-            return;
-          }
+          await _openOfflineDecryptedBook(coinUnlocked);
+          return;
         }
-        PDFViewerComponent(title: widget.data.name.validate(), url: url, isUnlockedWithCoins: _coinUnlocked, book: widget.data).launch(context);
+        PDFViewerComponent(title: widget.data.name.validate(), url: url, isUnlockedWithCoins: coinUnlocked, book: widget.data).launch(context);
       }
     }
   }
@@ -563,7 +610,57 @@ class BookDetailScreenState extends State<BookDetailScreen> {
                         children: [
                           Text(parseHtmlString(widget.data.name.validate()), style: boldTextStyle(size: 18), maxLines: 4, overflow: TextOverflow.ellipsis),
                           8.height,
-                          Text("${language.lblBy} ${widget.data.authorName.validate()}", style: secondaryTextStyle()),
+                          Builder(
+                            builder: (_) {
+                              final rawAuthor = widget.data.authorName.validate();
+                              final cleanAuthor = rawAuthor.contains('\n(Eklenti:')
+                                  ? rawAuthor.split('\n(Eklenti:').first.trim()
+                                  : rawAuthor.trim();
+                              final canOpenAuthor = cleanAuthor.isNotEmpty &&
+                                  cleanAuthor.toLowerCase() != 'naməlum yazar' &&
+                                  cleanAuthor.toLowerCase() != 'bilinmeyen yazar';
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(6),
+                                onTap: !canOpenAuthor
+                                    ? null
+                                    : () {
+                                        final authorObj = Author(
+                                          id: widget.data.authorId,
+                                          name: cleanAuthor,
+                                          imageUrl: widget.data.authorImage,
+                                          description: widget.data.authorBio,
+                                        );
+                                        AuthorDetailScreen(authorObj).launch(
+                                          context,
+                                          pageRouteAnimation: PageRouteAnimation.Slide,
+                                        );
+                                      },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          "${language.lblBy} $cleanAuthor",
+                                          style: secondaryTextStyle(
+                                            color: canOpenAuthor ? primaryColor : null,
+                                            weight: canOpenAuthor ? FontWeight.w600 : FontWeight.normal,
+                                          ),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (canOpenAuthor) ...[
+                                        4.width,
+                                        Icon(Icons.chevron_right, size: 16, color: primaryColor),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                           if (widget.data.addonSource != null && widget.data.addonSource!.isNotEmpty)
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -608,149 +705,152 @@ class BookDetailScreenState extends State<BookDetailScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: Container(
-        width: context.width(),
-        decoration: boxDecorationWithRoundedCornersWidget(
-          backgroundColor: primaryColor,
-          borderRadius: radius(defaultRadius),
-        ),
-        child: Row(
-          children: [
-            IconButton(
-              onPressed: () {
-                Book mWishListModel = Book();
-                mWishListModel = widget.data;
-                wishListStore.addToWishList(mWishListModel);
-                setState(() {});
-              },
-              icon: Icon(
-                wishListStore.isItemInWishlist(widget.data.id!.toInt()) == false
-                    ? MaterialIcons.bookmark_outline
-                    : MaterialIcons.bookmark,
-                size: 24,
-                color: Colors.white,
-              ),
-            ),
-            Container(width: 2, height: 50, color: Colors.white),
-            // Download Button — yalnız Premium istifadəçilərə açıq (jetonla açılan kitablar endirilə bilməz)
-            if (widget.data.type == "file" || widget.data.type == "pdf")
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          width: context.width(),
+          decoration: boxDecorationWithRoundedCornersWidget(
+            backgroundColor: primaryColor,
+            borderRadius: radius(defaultRadius),
+          ),
+          child: Row(
+            children: [
               IconButton(
-                onPressed: () async {
-                  // Premium kitab + Premium olmayan istifadəçi = download bloku
-                  if (!authStore.isPremiumUser && widget.data.isPremium == '1') {
-                    toast(language.lblDownloadPremiumOnly);
-                    return;
-                  }
-
-                  if (isDownloaded) {
-                    showDialog(
-                      context: context,
-                      builder: (c) => AlertDialog(
-                        title: Text(language.lblRemoveDownloadTitle, style: boldTextStyle()),
-                        content: Text(language.lblRemoveDownloadMsg, style: secondaryTextStyle()),
-                        actions: [
-                          TextButton(
-                            child: Text(language.lblCancel, style: primaryTextStyle()),
-                            onPressed: () => Navigator.pop(c),
-                          ),
-                          TextButton(
-                            child: Text(language.lblYes, style: primaryTextStyle(color: primaryColor)),
-                            onPressed: () async {
-                              Navigator.pop(c);
-                              await OfflineReadingService().removeBook(widget.data.id!);
-                              isDownloaded = false;
-                              setState(() {});
-                            },
-                          ),
-                        ],
-                      ),
-                    );
-                  } else if (!isDownloading) {
-                    setState(() => isDownloading = true);
-                    try {
-                      await OfflineReadingService().downloadBook(
-                        widget.data,
-                        widget.data.file ?? widget.data.url ?? "",
-                        onReceiveProgress: (rec, total) {
-                          setState(() => downloadProgress = rec / total);
-                        },
-                      );
-                      isDownloaded = true;
-                      toast(language.lblDownloadComplete);
-                    } catch (e) {
-                      toast("${language.lblDownloadFailed}: $e");
-                    } finally {
-                      setState(() {
-                        isDownloading = false;
-                        downloadProgress = 0.0;
-                      });
-                    }
-                  }
+                onPressed: () {
+                  Book mWishListModel = Book();
+                  mWishListModel = widget.data;
+                  wishListStore.addToWishList(mWishListModel);
+                  setState(() {});
                 },
-                icon: isDownloading
-                    ? CircularProgressIndicator(value: downloadProgress, color: Colors.white, strokeWidth: 2)
-                    : Icon(isDownloaded ? Icons.offline_pin : Icons.download, color: Colors.white),
-              ),
-            if (widget.data.type == "file" || widget.data.type == "pdf")
-              Container(width: 2, height: 50, color: Colors.white),
-            Container(width: 2, height: 50, color: Colors.white),
-            // READ BUTTON
-            GestureDetector(
-              onTap: () async {
-                // Anlık kullanıcı güncellemesi (coin ve premium durumu)
-                if (authStore.isLoggedIn) {
-                  showDialog(
-                    context: context,
-                    barrierDismissible: false,
-                    builder: (c) => Center(
-                      child: Container(
-                        padding: EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: appStore.isDarkModeOn ? Color(0xFF1A1A2E) : Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: CircularProgressIndicator(color: primaryColor),
-                      ),
-                    ),
-                  );
-                  
-                  try {
-                    final updatedUser = await getProfile();
-                    await authStore.setUser(updatedUser);
-                    if (authStore.currentUser?.id != null) {
-                      final accessRes = await checkBookAccess(widget.data.id.toString(), authStore.currentUser!.id.toString());
-                      if (accessRes['success'] == true) {
-                        var unlocked = accessRes['is_unlocked'];
-                        widget.data.isUnlocked = (unlocked == 1 || unlocked == '1' || unlocked == true || unlocked == 'true');
-                        widget.data.unlockExpiresAt = accessRes['expires_at'];
-                      }
-                    }
-                  } catch (e) {
-                    print(e);
-                  } finally {
-                    Navigator.pop(context); // Yükleme popup'ını kapat
-                  }
-                }
-
-                // Premium kitap ve erişim yoksa modal aç
-                if (widget.data.isPremium == '1' && !_hasAccess) {
-                  _showPremiumAccessModal();
-                  return;
-                }
-                // Erişim varsa direkt aç
-                await _openBook();
-              },
-              child: Observer(
-                builder: (_) => Text(
-                  _hasAccess ? language.lblReadBook : "Kitabı Aç",
-                  style: boldTextStyle(size: 18, color: Colors.white),
-                  textAlign: TextAlign.center,
+                icon: Icon(
+                  wishListStore.isItemInWishlist(widget.data.id!.toInt()) == false
+                      ? MaterialIcons.bookmark_outline
+                      : MaterialIcons.bookmark,
+                  size: 24,
+                  color: Colors.white,
                 ),
               ),
-            ).expand(),
-          ],
-        ),
-      ).paddingAll(24),
+              Container(width: 2, height: 50, color: Colors.white),
+              // Download Button — yalnız Premium istifadəçilərə açıq (jetonla açılan kitablar endirilə bilməz)
+              if (widget.data.type == "file" || widget.data.type == "pdf")
+                IconButton(
+                  onPressed: () async {
+                    // Premium kitab + Premium olmayan istifadəçi = download bloku
+                    if (!authStore.isPremiumUser && widget.data.isPremium == '1') {
+                      toast(language.lblDownloadPremiumOnly);
+                      return;
+                    }
+
+                    if (isDownloaded) {
+                      showDialog(
+                        context: context,
+                        builder: (c) => AlertDialog(
+                          title: Text(language.lblRemoveDownloadTitle, style: boldTextStyle()),
+                          content: Text(language.lblRemoveDownloadMsg, style: secondaryTextStyle()),
+                          actions: [
+                            TextButton(
+                              child: Text(language.lblCancel, style: primaryTextStyle()),
+                              onPressed: () => Navigator.pop(c),
+                            ),
+                            TextButton(
+                              child: Text(language.lblYes, style: primaryTextStyle(color: primaryColor)),
+                              onPressed: () async {
+                                Navigator.pop(c);
+                                await OfflineReadingService().removeBook(widget.data.id!);
+                                isDownloaded = false;
+                                setState(() {});
+                              },
+                            ),
+                          ],
+                        ),
+                      );
+                    } else if (!isDownloading) {
+                      setState(() => isDownloading = true);
+                      try {
+                        await OfflineReadingService().downloadBook(
+                          widget.data,
+                          widget.data.file ?? widget.data.url ?? "",
+                          onReceiveProgress: (rec, total) {
+                            setState(() => downloadProgress = rec / total);
+                          },
+                        );
+                        isDownloaded = true;
+                        toast(language.lblDownloadComplete);
+                      } catch (e) {
+                        toast("${language.lblDownloadFailed}: $e");
+                      } finally {
+                        setState(() {
+                          isDownloading = false;
+                          downloadProgress = 0.0;
+                        });
+                      }
+                    }
+                  },
+                  icon: isDownloading
+                      ? CircularProgressIndicator(value: downloadProgress, color: Colors.white, strokeWidth: 2)
+                      : Icon(isDownloaded ? Icons.offline_pin : Icons.download, color: Colors.white),
+                ),
+              if (widget.data.type == "file" || widget.data.type == "pdf")
+                Container(width: 2, height: 50, color: Colors.white),
+              Container(width: 2, height: 50, color: Colors.white),
+              // READ BUTTON
+              GestureDetector(
+                onTap: () async {
+                  // Anlık kullanıcı güncellemesi (coin ve premium durumu)
+                  if (authStore.isLoggedIn) {
+                    showDialog(
+                      context: context,
+                      barrierDismissible: false,
+                      builder: (c) => Center(
+                        child: Container(
+                          padding: EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: appStore.isDarkModeOn ? Color(0xFF1A1A2E) : Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: CircularProgressIndicator(color: primaryColor),
+                        ),
+                      ),
+                    );
+                    
+                    try {
+                      final updatedUser = await getProfile();
+                      await authStore.setUser(updatedUser);
+                      if (authStore.currentUser?.id != null) {
+                        final accessRes = await checkBookAccess(widget.data.id.toString(), authStore.currentUser!.id.toString());
+                        if (accessRes['success'] == true) {
+                          var unlocked = accessRes['is_unlocked'];
+                          widget.data.isUnlocked = (unlocked == 1 || unlocked == '1' || unlocked == true || unlocked == 'true');
+                          widget.data.unlockExpiresAt = accessRes['expires_at'];
+                        }
+                      }
+                    } catch (e) {
+                      print(e);
+                    } finally {
+                      Navigator.pop(context); // Yükleme popup'ını kapat
+                    }
+                  }
+
+                  // Premium kitap ve erişim yoksa modal aç
+                  if (widget.data.isPremium == '1' && !_hasAccess) {
+                    _showPremiumAccessModal();
+                    return;
+                  }
+                  // Erişim varsa direkt aç
+                  await _openBook();
+                },
+                child: Observer(
+                  builder: (_) => Text(
+                    _hasAccess ? language.lblReadBook : "Kitabı Aç",
+                    style: boldTextStyle(size: 18, color: Colors.white),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ).expand(),
+            ],
+          ),
+        ).paddingAll(24),
+      ),
     );
   }
 }

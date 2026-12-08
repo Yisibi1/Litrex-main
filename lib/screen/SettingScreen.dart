@@ -9,7 +9,7 @@ import '../utils/Extensions/string_extensions.dart';
 import '../utils/Extensions/text_styles.dart';
 import '../utils/colors.dart';
 import '../utils/constant.dart';
-import 'package:facebook_audience_network/facebook_audience_network.dart';
+import '../utils/appWidget.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../component/SettingItemWidget.dart';
@@ -24,7 +24,9 @@ import 'LanguageScreen.dart';
 import 'WebViewScreen.dart';
 import '../network/AuthApis.dart';
 import 'auth/LoginScreen.dart';
+import 'DashboardScreen.dart';
 import 'DynamicAddonScreen.dart';
+import '../utils/RetentionService.dart';
 
 class SettingScreen extends StatefulWidget {
   static String tag = '/SettingScreen';
@@ -44,8 +46,7 @@ class SettingScreenState extends State<SettingScreen> {
   }
 
   Future<void> init() async {
-    FacebookAudienceNetwork.init(
-        testingId: FACEBOOK_KEY, iOSAdvertiserTrackingEnabled: true);
+    ensureFacebookAdsInitialized();
   }
 
   @override
@@ -235,10 +236,11 @@ class SettingScreenState extends State<SettingScreen> {
 
   void _showDeleteAccountDialog(BuildContext context) {
     final passwordController = TextEditingController();
+    final needsPassword = authStore.requiresPasswordForDelete;
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: radius(16)),
         title: Text(language.lblDeleteAccount,
             style: boldTextStyle(size: 18, color: Colors.red)),
@@ -248,43 +250,49 @@ class SettingScreenState extends State<SettingScreen> {
           children: [
             Text(language.lblDeleteAccountWarning,
                 style: primaryTextStyle(size: 14)),
-            16.height,
-            TextField(
-              controller: passwordController,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: language.lblPassword,
-                hintText: language.lblEnterPasswordToConfirm,
-                border: OutlineInputBorder(borderRadius: radius(12)),
-                contentPadding:
-                    EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            if (needsPassword) ...[
+              16.height,
+              TextField(
+                controller: passwordController,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: language.lblPassword,
+                  hintText: language.lblEnterPasswordToConfirm,
+                  border: OutlineInputBorder(borderRadius: radius(12)),
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                ),
               ),
-            ),
+            ],
           ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: Text(language.lblCancel,
                 style: primaryTextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
             onPressed: () async {
-              if (passwordController.text.isEmpty) {
+              if (needsPassword && passwordController.text.isEmpty) {
                 toast(language.lblPleaseEnterPassword);
                 return;
               }
 
-              Navigator.pop(context);
+              Navigator.pop(dialogContext);
 
               try {
-                final response =
-                    await deleteAccount(password: passwordController.text);
+                final response = await deleteAccount(
+                  password: needsPassword ? passwordController.text : '',
+                  confirm: true,
+                );
 
                 if (response['success'] == true) {
                   await authStore.logout();
                   toast(language.lblAccountDeleted);
-                  LoginScreen().launch(context, isNewTask: true);
+                  if (mounted) {
+                    LoginScreen().launch(context, isNewTask: true);
+                  }
                 } else {
                   toast(response['message'] ?? language.lblSomethingWentWrong);
                 }
@@ -390,9 +398,10 @@ class SettingScreenState extends State<SettingScreen> {
   }
 
   void _showAddonManagerDialog(BuildContext context) {
+    bool addonsChanged = false;
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setStateDialog) {
             List<String> urls = _getAddonUrls();
@@ -407,6 +416,7 @@ class SettingScreenState extends State<SettingScreen> {
                     icon: Icon(Icons.add_circle, color: Colors.green, size: 28),
                     onPressed: () {
                       _showAddonInputDialog(context, () {
+                        addonsChanged = true;
                         setStateDialog(() {});
                         setState(() {});
                       });
@@ -441,6 +451,8 @@ class SettingScreenState extends State<SettingScreen> {
                                 onPressed: () async {
                                   urls.remove(url);
                                   await setValue('addon_urls', urls);
+                                  RetentionService.instance.onAppResumed(force: true).ignore();
+                                  addonsChanged = true;
                                   setStateDialog(() {});
                                   setState(() {});
                                   toast(language.lblAddonDeleted);
@@ -453,7 +465,16 @@ class SettingScreenState extends State<SettingScreen> {
               ),
               actions: [
                 TextButton(
-                  onPressed: () => finish(context),
+                  onPressed: () {
+                    finish(dialogContext);
+                    if (addonsChanged && mounted) {
+                      Navigator.of(this.context, rootNavigator: true)
+                          .pushAndRemoveUntil(
+                        MaterialPageRoute(builder: (_) => DashboardScreen()),
+                        (route) => false,
+                      );
+                    }
+                  },
                   child: Text(language.lblClose,
                       style: boldTextStyle(color: primaryColor)),
                 ),
@@ -469,7 +490,7 @@ class SettingScreenState extends State<SettingScreen> {
     TextEditingController urlController = TextEditingController();
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: radius(16)),
           title: Text(language.lblAddNewAddon, style: boldTextStyle(size: 18)),
@@ -491,15 +512,19 @@ class SettingScreenState extends State<SettingScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => finish(context),
+              onPressed: () => finish(dialogContext),
               child: Text(language.lblCancel,
                   style: primaryTextStyle(color: Colors.grey)),
             ),
             ElevatedButton(
               onPressed: () async {
-                if (urlController.text.isNotEmpty) {
+                String rawText = urlController.text.trim();
+                if (rawText.isNotEmpty) {
+                  // Extract clean http(s) URL if user accidentally pasted extra text around it
+                  final urlMatch = RegExp(r'https?://\S+').firstMatch(rawText);
+                  String newUrl = urlMatch != null ? urlMatch.group(0)! : rawText;
+
                   List<String> urls = _getAddonUrls();
-                  String newUrl = urlController.text.trim();
                   if (urls.length >= 5) {
                     toast(language.lblMaxAddonsLimit);
                     return;
@@ -507,9 +532,16 @@ class SettingScreenState extends State<SettingScreen> {
                   if (!urls.contains(newUrl)) {
                     urls.add(newUrl);
                     await setValue('addon_urls', urls);
+                    RetentionService.instance.onAppResumed(force: true).ignore();
                     onSave();
-                    finish(context);
                     toast(language.lblAddonAddedSuccess);
+                    if (mounted) {
+                      Navigator.of(this.context, rootNavigator: true)
+                          .pushAndRemoveUntil(
+                        MaterialPageRoute(builder: (_) => DashboardScreen()),
+                        (route) => false,
+                      );
+                    }
                   } else {
                     toast(language.lblUrlAlreadyExists);
                   }

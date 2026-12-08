@@ -54,7 +54,7 @@ class AuthorListScreenState extends State<AuthorListScreen> {
   @override
   void dispose() {
     if (mAuthorListInterstitialAds == '1') {
-      if (mAdShowAuthorListCount < int.parse(adsInterval)) {
+      if (mAdShowAuthorListCount < interstitialAdsIntervalCount) {
         mAdShowAuthorListCount++;
       } else {
         mAdShowAuthorListCount = 0;

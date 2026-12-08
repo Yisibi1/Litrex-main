@@ -3,11 +3,14 @@ import 'dart:io';
 import 'package:http/http.dart';
 import '../main.dart';
 import '../model/DashboardResponse.dart';
+import '../model/SupportTicketModel.dart';
 import '../model/CoinPackageModel.dart';
 import '../network/NetworkUtils.dart';
 import '../utils/constant.dart';
 import '../utils/Extensions/string_extensions.dart';
 import '../utils/Extensions/shared_pref.dart';
+import '../component/AdMobComponent.dart';
+import '../utils/appWidget.dart';
 import 'package:screen_protector/screen_protector.dart';
 
 Future<List<Category>> getCategories() async {
@@ -88,6 +91,12 @@ Future<DashboardResponse> getDashboard() async {
       await setValue(BANNER_AD_AUTHOR_DETAIL, res.adsconfiguration!.bannerAdAuthorDetail.validate());
       await setValue(INTERSTITIAL_AD_AUTHOR_LIST, res.adsconfiguration!.interstitialAdAuthorList.validate());
       await setValue(INTERSTITIAL_AD_AUTHOR_DETAIL, res.adsconfiguration!.interstitialAdAuthorDetail.validate());
+
+      // Preload ads with live server unit IDs immediately after dashboard config arrives
+      if (!authStore.isPremiumUser && res.adsconfiguration!.adsType != NONE) {
+        loadInterstitialAds();
+        createRewardedAd();
+      }
     }
     return res;
   });
@@ -180,7 +189,7 @@ Future<List<Book>> getAuthorBook(Map? request) async {
   }
 }
 
-/// Destek mesajı gönder
+/// Destek mesajı gönder (eski sürüm uyumluluğu)
 Future<Map<String, dynamic>> sendSupportMessage({
   required String subject,
   required String message,
@@ -198,6 +207,74 @@ Future<Map<String, dynamic>> sendSupportMessage({
     },
   );
   return await handleResponse(response);
+}
+
+/// Destek biletlerini listele (JWT zorunlu)
+Future<SupportTicketListResponse> getSupportTickets({String status = 'all'}) async {
+  final response = await buildHttpResponse(
+    'support/tickets_list.php?status=$status',
+    method: HttpMethod.GET,
+  );
+  final data = await handleResponse(response);
+  return SupportTicketListResponse.fromJson(Map<String, dynamic>.from(data));
+}
+
+/// Yeni destek bileti oluştur (JWT zorunlu)
+Future<SupportTicket> createSupportTicket({
+  required String subject,
+  required String category,
+  required String message,
+}) async {
+  final response = await buildHttpResponse(
+    'support/tickets_create.php',
+    method: HttpMethod.POST,
+    request: {
+      'subject': subject,
+      'category': category,
+      'message': message,
+    },
+  );
+  final data = await handleResponse(response);
+  return SupportTicket.fromJson(Map<String, dynamic>.from(data['ticket']));
+}
+
+/// Bilet detayı ve tüm mesaj geçmişi (JWT zorunlu)
+Future<SupportTicketDetailResponse> getSupportTicketDetail(int ticketId) async {
+  final response = await buildHttpResponse(
+    'support/ticket_detail.php?ticket_id=$ticketId',
+    method: HttpMethod.GET,
+  );
+  final data = await handleResponse(response);
+  return SupportTicketDetailResponse.fromJson(Map<String, dynamic>.from(data));
+}
+
+/// Bilete kullanıcı yanıtı ekle (JWT zorunlu)
+Future<SupportTicketMessage> replySupportTicket({
+  required int ticketId,
+  required String message,
+}) async {
+  final response = await buildHttpResponse(
+    'support/ticket_reply.php',
+    method: HttpMethod.POST,
+    request: {
+      'ticket_id': ticketId,
+      'message': message,
+    },
+  );
+  final data = await handleResponse(response);
+  return SupportTicketMessage.fromJson(Map<String, dynamic>.from(data['message_item']));
+}
+
+/// Bileti çözüldü olarak kapat (JWT zorunlu)
+Future<void> closeSupportTicket(int ticketId) async {
+  final response = await buildHttpResponse(
+    'support/ticket_close.php',
+    method: HttpMethod.POST,
+    request: {
+      'ticket_id': ticketId,
+    },
+  );
+  await handleResponse(response);
 }
 
 /// Reklam izleyip jeton kazanma bildirimi

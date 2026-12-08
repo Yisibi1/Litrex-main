@@ -44,6 +44,40 @@ class ItemWidgetState extends State<ItemWidget> {
     if (mounted) super.setState(fn);
   }
 
+  bool get _isAddonBook {
+    final src = widget.data.addonSource?.trim() ?? '';
+    return src.isNotEmpty && src != 'external_file';
+  }
+
+  Widget _buildAddonBadge({bool compact = false}) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 7, vertical: compact ? 3 : 4),
+      decoration: BoxDecoration(
+        color: const Color(0xD90F172A),
+        borderRadius: BorderRadius.circular(compact ? 8 : 10),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.22), width: 0.8),
+        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 1))],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.extension_rounded,
+            color: const Color(0xFF38BDF8),
+            size: compact ? 11 : 12,
+          ),
+          if (!compact) ...[
+            3.width,
+            Text(
+              "Eklenti",
+              style: boldTextStyle(color: Colors.white, size: 10),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget mData() {
     if (widget.isGrid == true) {
       var width = context.width() * 0.39;
@@ -64,6 +98,12 @@ class ItemWidgetState extends State<ItemWidget> {
                   widget.data.logo != null && widget.data.logo!.isNotEmpty
                       ? cachedImage(widget.data.logo, fit: BoxFit.fill, width: width, height: 220).cornerRadiusWithClipRRect(defaultRadius).paddingOnly(left: 4)
                       : Image.asset(ic_placeholder, fit: BoxFit.fill, width: width, height: 220).cornerRadiusWithClipRRect(defaultRadius),
+                  if (_isAddonBook)
+                    Positioned(
+                      top: 8,
+                      left: 10,
+                      child: _buildAddonBadge(),
+                    ),
                   if (widget.data.isPremium == '1')
                     Positioned(
                       top: 8,
@@ -118,6 +158,12 @@ class ItemWidgetState extends State<ItemWidget> {
                 children: [
                    if (widget.data.logo != null && widget.data.logo!.isNotEmpty)
                     cachedImage(widget.data.logo, fit: BoxFit.fill, width: 150, height: 200).cornerRadiusWithClipRRect(defaultRadius).paddingOnly(left: 4, right: 4),
+                   if (_isAddonBook)
+                    Positioned(
+                      top: 8,
+                      left: 10,
+                      child: _buildAddonBadge(),
+                    ),
                    if (widget.data.isPremium == '1')
                     Positioned(
                       top: 8,
@@ -164,6 +210,12 @@ class ItemWidgetState extends State<ItemWidget> {
             Stack(
               children: [
                 cachedImage(widget.data.logo, fit: BoxFit.fill, width: 105, height: 140).cornerRadiusWithClipRRect(defaultRadius).paddingOnly(left: 4, right: 4),
+                 if (_isAddonBook)
+                    Positioned(
+                      top: 4,
+                      left: 8,
+                      child: _buildAddonBadge(compact: true),
+                    ),
                  if (widget.data.isPremium == '1')
                     Positioned(
                       top: 0,

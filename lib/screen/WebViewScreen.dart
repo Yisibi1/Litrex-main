@@ -83,6 +83,11 @@ class WebViewScreenState extends State<WebViewScreen> {
                     var url = navigationAction.request.url.toString();
                     log("URL$url");
 
+                    if (tryHandleAddonDeepLink(url)) {
+                      if (mounted) Navigator.pop(context);
+                      return NavigationActionPolicy.CANCEL;
+                    }
+
                     if (Platform.isAndroid && url.contains("intent")) {
                       if (url.contains("maps")) {
                         var mNewURL = url.replaceAll("intent://", "https://");
