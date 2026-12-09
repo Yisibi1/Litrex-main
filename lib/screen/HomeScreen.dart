@@ -52,6 +52,11 @@ import 'dart:io';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:store_redirect/store_redirect.dart';
 
+/// Top-level helper so `Isolate.run` never captures `HomeScreenState` (`this`).
+Future<dynamic> _decodeJsonInBackground(String raw) {
+  return Isolate.run(() => jsonDecode(raw));
+}
+
 class HomeScreen extends StatefulWidget {
   static String tag = '/HomeScreen';
 
@@ -91,7 +96,9 @@ class HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     init();
-    _loadAdaptiveBanner();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadAdaptiveBanner();
+    });
   }
   
   String _getAdaptiveAdUnitId() {
@@ -441,6 +448,7 @@ class HomeScreenState extends State<HomeScreen> {
     }
 
     if (dataChanged && mounted) {
+      log("ADDON MERGED: latest=${mergedLatest.length}, popular=${mergedPopular.length}, featured=${mergedFeatured.length}");
       setState(() {});
     }
   }
@@ -450,14 +458,14 @@ class HomeScreenState extends State<HomeScreen> {
     try {
       var manifestRes = await httpGetWithAddonHeaders(addonUrl, timeout: Duration(seconds: 10));
       if (manifestRes.statusCode != 200) return null;
-      var manifest = await Isolate.run(() => jsonDecode(manifestRes.body));
+      var manifest = await _decodeJsonInBackground(manifestRes.body);
 
       String? dashboardUrl = manifest['endpoints']?['dashboard']?.toString();
       if (dashboardUrl == null || dashboardUrl.isEmpty) return null;
 
       var dashRes = await httpGetWithAddonHeaders(dashboardUrl, timeout: Duration(seconds: 10));
       if (dashRes.statusCode != 200) return null;
-      var dashData = await Isolate.run(() => jsonDecode(dashRes.body));
+      var dashData = await _decodeJsonInBackground(dashRes.body);
 
       String addonName = manifest['name'] ?? 'Harici Eklenti';
       List<Book> parseSection(dynamic rawList) {

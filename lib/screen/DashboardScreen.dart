@@ -55,6 +55,10 @@ Map<String, String> _extractPdfMetadataIsolate(String filePath) {
   return result;
 }
 
+Future<Map<String, String>> _runExtractPdfMetadataIsolate(String filePath) {
+  return Isolate.run(() => _extractPdfMetadataIsolate(filePath));
+}
+
 class DashboardScreen extends StatefulWidget {
   static String tag = '/DashboardScreen';
 
@@ -168,7 +172,7 @@ class DashboardScreenState extends State<DashboardScreen> {
         
         // Extract Metadata using Syncfusion PDF inside background Isolate (prevents main-thread ANR)
         try {
-          final meta = await Isolate.run(() => _extractPdfMetadataIsolate(path));
+          final meta = await _runExtractPdfMetadataIsolate(path);
           if ((meta['title'] ?? '').isNotEmpty) {
             extractedTitle = meta['title']!;
           }

@@ -61,6 +61,18 @@ Uint8List _decryptBytesFromFileIsolate(String encPath, Uint8List keyBytes) {
   return decryptBytesPure(combined, keyBytes);
 }
 
+Future<void> _runEncryptFileIsolate(String rawPath, String encPath, Uint8List keyBytes) {
+  return Isolate.run(() => _encryptFileIsolate(rawPath, encPath, keyBytes));
+}
+
+Future<void> _runDecryptFileIsolate(String encPath, String outPdfPath, Uint8List keyBytes) {
+  return Isolate.run(() => _decryptFileIsolate(encPath, outPdfPath, keyBytes));
+}
+
+Future<Uint8List> _runDecryptBytesFromFileIsolate(String encPath, Uint8List keyBytes) {
+  return Isolate.run(() => _decryptBytesFromFileIsolate(encPath, keyBytes));
+}
+
 class OfflineReadingService {
   static final OfflineReadingService _instance = OfflineReadingService._internal();
 
@@ -130,7 +142,7 @@ class OfflineReadingService {
       final directory = await getApplicationDocumentsDirectory();
       final encPath = '${directory.path}/book_$bookId.enc';
 
-      await Isolate.run(() => _encryptFileIsolate(rawPath, encPath, keyBytes));
+      await _runEncryptFileIsolate(rawPath, encPath, keyBytes);
 
       // 3. Update Local Record
       final books = await getDownloadedBooks();
@@ -200,7 +212,7 @@ class OfflineReadingService {
       final tempDir = await getTemporaryDirectory();
       final outPath = '${tempDir.path}/$_tempDecryptedPrefix${bookId}_${DateTime.now().millisecondsSinceEpoch}.pdf';
 
-      await Isolate.run(() => _decryptFileIsolate(book.filePath, outPath, keyBytes));
+      await _runDecryptFileIsolate(book.filePath, outPath, keyBytes);
       final outFile = File(outPath);
       return await outFile.exists() ? outFile : null;
     } catch (e) {
@@ -232,7 +244,7 @@ class OfflineReadingService {
       }
 
       final keyBytes = await _getOrGenerateKeyBytes();
-      return await Isolate.run(() => _decryptBytesFromFileIsolate(book.filePath, keyBytes));
+      return await _runDecryptBytesFromFileIsolate(book.filePath, keyBytes);
     } catch (e) {
       debugPrint('Decryption Failed: $e');
       return null;
