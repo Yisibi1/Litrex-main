@@ -1,9 +1,69 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../main.dart';
 import '../utils/Extensions/shared_pref.dart';
 import '../utils/constant.dart';
+
+bool _mobileAdsInitialized = false;
+bool _umpConsentStarted = false;
+
+/// Runs Google UMP (GDPR/EEA) consent check and initializes MobileAds SDK once.
+/// Safe to call at app startup: non-blocking with a timeout fallback so startup never hangs.
+Future<void> initializeAdsWithConsent() async {
+  if (_umpConsentStarted) return;
+  _umpConsentStarted = true;
+
+  // Fallback timer ensures MobileAds initializes even if UMP network request stalls.
+  final fallbackTimer = Timer(const Duration(seconds: 5), () {
+    _initializeMobileAdsOnce();
+  });
+
+  try {
+    final params = ConsentRequestParameters();
+    ConsentInformation.instance.requestConsentInfoUpdate(
+      params,
+      () async {
+        try {
+          ConsentForm.loadAndShowConsentFormIfRequired((FormError? formError) {
+            if (formError != null) {
+              debugPrint('[UMP] ConsentForm error: ${formError.errorCode} ${formError.message}');
+            }
+            fallbackTimer.cancel();
+            _initializeMobileAdsOnce();
+          });
+        } catch (e) {
+          debugPrint('[UMP] loadAndShowConsentFormIfRequired exception: $e');
+          fallbackTimer.cancel();
+          _initializeMobileAdsOnce();
+        }
+      },
+      (FormError error) {
+        debugPrint('[UMP] ConsentInfoUpdate error: ${error.errorCode} ${error.message}');
+        fallbackTimer.cancel();
+        _initializeMobileAdsOnce();
+      },
+    );
+  } catch (e) {
+    debugPrint('[UMP] requestConsentInfoUpdate exception: $e');
+    fallbackTimer.cancel();
+    _initializeMobileAdsOnce();
+  }
+}
+
+Future<void> _initializeMobileAdsOnce() async {
+  if (_mobileAdsInitialized) return;
+  _mobileAdsInitialized = true;
+  try {
+    final status = await MobileAds.instance.initialize();
+    status.adapterStatuses.forEach((key, value) {
+      debugPrint('[AdMob] Adapter $key: ${value.state} (${value.description})');
+    });
+  } catch (e) {
+    debugPrint('[AdMob] MobileAds.initialize error: $e');
+  }
+}
 
 InterstitialAd? interstitialAd;
 bool _isInterstitialLoading = false;
@@ -196,6 +256,55 @@ void createRewardedAd() {
   );
 }
 
+/// Loads a RewardedAd on demand if not already cached and shows it immediately.
+/// Avoids wasteful startup preloading so AdMob Rewarded show rate stays high.
+Future<bool> loadAndShowRewardedAd({required Function onUserEarnedReward}) async {
+  if (rewardedAd != null) {
+    return showRewardedAd(onUserEarnedReward: onUserEarnedReward);
+  }
+
+  final adUnitId = getRewardedAdUnitId();
+  if (adUnitId == null || adUnitId.isEmpty) return false;
+
+  final completer = Completer<RewardedAd?>();
+  _isRewardedLoading = true;
+  RewardedAd.load(
+    adUnitId: adUnitId,
+    request: const AdRequest(),
+    rewardedAdLoadCallback: RewardedAdLoadCallback(
+      onAdLoaded: (RewardedAd ad) {
+        _isRewardedLoading = false;
+        _rewardedRetryAttempt = 0;
+        if (!completer.isCompleted) {
+          completer.complete(ad);
+        } else {
+          ad.dispose();
+        }
+      },
+      onAdFailedToLoad: (LoadAdError error) {
+        debugPrint('RewardedAd on-demand load failed: $error');
+        _isRewardedLoading = false;
+        if (!completer.isCompleted) {
+          completer.complete(null);
+        }
+      },
+    ),
+  );
+
+  final loadedAd = await completer.future.timeout(
+    const Duration(seconds: 8),
+    onTimeout: () {
+      _isRewardedLoading = false;
+      return null;
+    },
+  );
+  if (loadedAd == null) return false;
+
+  rewardedAd?.dispose();
+  rewardedAd = loadedAd;
+  return showRewardedAd(onUserEarnedReward: onUserEarnedReward);
+}
+
 bool showRewardedAd({required Function onUserEarnedReward}) {
   final adToShow = rewardedAd;
   if (adToShow == null) {
@@ -208,12 +317,10 @@ bool showRewardedAd({required Function onUserEarnedReward}) {
   adToShow.fullScreenContentCallback = FullScreenContentCallback(
     onAdDismissedFullScreenContent: (RewardedAd ad) {
       ad.dispose();
-      createRewardedAd();
     },
     onAdFailedToShowFullScreenContent: (RewardedAd ad, AdError error) {
       debugPrint('RewardedAd failed to show: $error');
       ad.dispose();
-      createRewardedAd();
     },
   );
 

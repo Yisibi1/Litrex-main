@@ -19,7 +19,7 @@ import '../utils/Extensions/Commons.dart';
 import '../utils/OfflineReadingService.dart';
 import '../network/AuthApis.dart';
 import 'DashboardScreen.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
+import '../component/AdMobComponent.dart';
 import 'dart:io';
 import 'package:screen_protector/screen_protector.dart';
 
@@ -45,8 +45,8 @@ class SplashScreenState extends State<SplashScreen> {
     // Sweep any leftover temporary decrypted PDF files in background
     unawaited(OfflineReadingService().cleanupTempDecryptedFiles());
     
-    // AdMob initialize (Tətbiq tam açıldıqdan sonra arxaplanda işə düşür)
-    MobileAds.instance.initialize();
+    // UMP GDPR consent + AdMob & Mediation adapters initialize (non-blocking)
+    unawaited(initializeAdsWithConsent());
     
     // Screenshot Protection
     if (Platform.isAndroid) {

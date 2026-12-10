@@ -119,7 +119,7 @@ class DashboardScreenState extends State<DashboardScreen> {
       });
     }
 
-    createRewardedAd();
+    // Rewarded ads load on-demand in loadAndShowRewardedAd() to preserve high show rate
     CoinPurchaseService.instance.initialize();
     _startSessionCheck();
     _restoreLimitState(); // SharedPreferences-dən limit vəziyyətini bərpa et
@@ -352,8 +352,8 @@ class DashboardScreenState extends State<DashboardScreen> {
 
       if (preCheck['success'] == true) {
         if (preCheck['can_watch'] == true) {
-          // ✅ Limit yoxdur (Yeni Server axını) — reklamı göstər
-          bool shown = showRewardedAd(onUserEarnedReward: () {
+          // ✅ Limit yoxdur (Yeni Server axını) — reklamı yüklə və dərhal göstər
+          bool shown = await loadAndShowRewardedAd(onUserEarnedReward: () {
             rewardAd().then((value) {
               if (value['success'] == true) {
                 _handleSuccessfulReward(value);

@@ -20,10 +20,15 @@
 -keep class com.onesignal.** { *; }
 -dontwarn com.onesignal.**
 
-# Google Mobile Ads (AdMob)
+# Google Mobile Ads (AdMob) & Mediation Adapters (Unity Ads, ironSource)
 -keep class com.google.android.gms.ads.** { *; }
 -keep class com.google.ads.** { *; }
 -keep class io.flutter.plugins.googlemobileads.** { *; }
+-keep class com.unity3d.** { *; }
+-dontwarn com.unity3d.**
+-keep class com.ironsource.** { *; }
+-keepclassmembers class * implements com.ironsource.sdk.controller.OpenUrlActivity { *; }
+-dontwarn com.ironsource.**
 
 # Facebook Audience Network
 -keep class com.facebook.ads.** { *; }

@@ -9,7 +9,6 @@ import '../network/NetworkUtils.dart';
 import '../utils/constant.dart';
 import '../utils/Extensions/string_extensions.dart';
 import '../utils/Extensions/shared_pref.dart';
-import '../component/AdMobComponent.dart';
 import '../utils/appWidget.dart';
 import 'package:screen_protector/screen_protector.dart';
 
@@ -92,10 +91,9 @@ Future<DashboardResponse> getDashboard() async {
       await setValue(INTERSTITIAL_AD_AUTHOR_LIST, res.adsconfiguration!.interstitialAdAuthorList.validate());
       await setValue(INTERSTITIAL_AD_AUTHOR_DETAIL, res.adsconfiguration!.interstitialAdAuthorDetail.validate());
 
-      // Preload ads with live server unit IDs immediately after dashboard config arrives
+      // Preload interstitial ad with live server unit IDs (Rewarded loads on-demand for high show rate)
       if (!authStore.isPremiumUser && res.adsconfiguration!.adsType != NONE) {
         loadInterstitialAds();
-        createRewardedAd();
       }
     }
     return res;
