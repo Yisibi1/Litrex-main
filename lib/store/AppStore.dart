@@ -49,10 +49,14 @@ abstract class _AppStore with Store {
     setValue(IS_NOTIFICATION_ON, val);
 
     if (isMobile) {
-      if (val) {
-        OneSignal.User.pushSubscription.optIn();
-      } else {
-        OneSignal.User.pushSubscription.optOut();
+      try {
+        if (val) {
+          OneSignal.User.pushSubscription.optIn();
+        } else {
+          OneSignal.User.pushSubscription.optOut();
+        }
+      } catch (e) {
+        debugPrint("OneSignal setNotification error: $e");
       }
     }
   }

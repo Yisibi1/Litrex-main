@@ -75,21 +75,33 @@ Future<void> main() async {
     print("PackageInfo error: $e");
   }
 
-  appStore.setNotification(getBoolAsync(IS_NOTIFICATION_ON));
-  String wishListString = getStringAsync(WISHLIST_ITEM_LIST);
-  if (wishListString.isNotEmpty) {
-    wishListStore.addAllWishListItem(
-      jsonDecode(wishListString).map<Book>((e) => Book.fromJson(e)).toList(),
-    );
+  try {
+    String wishListString = getStringAsync(WISHLIST_ITEM_LIST);
+    if (wishListString.isNotEmpty) {
+      wishListStore.addAllWishListItem(
+        jsonDecode(wishListString).map<Book>((e) => Book.fromJson(e)).toList(),
+      );
+    }
+  } catch (e) {
+    print("Wishlist decode error: $e");
   }
 
   if (isMobile) {
     // ANR qarşısını almaq üçün Firebase arxaplanda işə salınır
     Firebase.initializeApp().then((value) {
       FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterError;
+    }).catchError((e) {
+      print("Firebase init error: $e");
     });
-    oneSignalData();
+    try {
+      oneSignalData();
+    } catch (e) {
+      print("OneSignal init error: $e");
+    }
   }
+
+  // Sync notification state AFTER OneSignal.initialize() (avoid calling optOut on fresh install before init)
+  appStore.isNotificationOn = getBoolAsync(IS_NOTIFICATION_ON, defaultValue: true);
 
   if (!isWeb) {
     int themeModeIndex = getIntAsync(THEME_MODE_INDEX);

@@ -23,26 +23,20 @@ class GetStaredScreen extends StatefulWidget {
 }
 
 class GetStaredScreenState extends State<GetStaredScreen> {
-  List<Widget> pages = [];
   var selectedIndex = 0;
 
   final PageController _pageController = PageController();
 
-  @override
-  void initState() {
-    super.initState();
-    init();
-  }
-
-  Future<void> init() async {
-    pages = [
+  List<Widget> _buildPages(BuildContext context) {
+    final imgHeight = MediaQuery.of(context).size.height * 0.4;
+    return [
       Container(
         alignment: Alignment.center,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Image.asset(ic_walk1, height: context.height() * 0.4, fit: BoxFit.contain).paddingAll(24),
+            Image.asset(ic_walk1, height: imgHeight, fit: BoxFit.contain).paddingAll(24),
             20.height,
             Text(language.lblWalk1, style: boldTextStyle(size: 24)).paddingOnly(top: 16, left: 16),
             Text(language.lblWalk1Desc, textAlign: TextAlign.center, style: secondaryTextStyle(size: 16)).paddingOnly(right: 24, left: 16, top: 8)
@@ -55,7 +49,7 @@ class GetStaredScreenState extends State<GetStaredScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Image.asset(ic_walk2, height: context.height() * 0.4, fit: BoxFit.contain).paddingAll(24),
+            Image.asset(ic_walk2, height: imgHeight, fit: BoxFit.contain).paddingAll(24),
             20.height,
             Text(language.lblWalk2, style: boldTextStyle(size: 24)).paddingOnly(top: 16, left: 16),
             Text(language.lblWalk2Desc, textAlign: TextAlign.center, style: secondaryTextStyle(size: 16)).paddingOnly(right: 24, left: 16, top: 8)
@@ -68,7 +62,7 @@ class GetStaredScreenState extends State<GetStaredScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Image.asset(ic_walk3, height: context.height() * 0.4, fit: BoxFit.contain).paddingAll(24),
+            Image.asset(ic_walk3, height: imgHeight, fit: BoxFit.contain).paddingAll(24),
             20.height,
             Text(language.lblWalk3, style: boldTextStyle(size: 24)).paddingOnly(top: 16, left: 16),
             Text(language.lblWalk3Desc, textAlign: TextAlign.center, style: secondaryTextStyle(size: 16)).paddingOnly(right: 24, left: 16, top: 8)
@@ -76,7 +70,6 @@ class GetStaredScreenState extends State<GetStaredScreen> {
         ),
       )
     ];
-    setState(() {});
   }
 
   @override
@@ -98,6 +91,7 @@ class GetStaredScreenState extends State<GetStaredScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final pages = _buildPages(context);
     return Scaffold(
       backgroundColor: context.scaffoldBackgroundColor,
       body: Stack(
