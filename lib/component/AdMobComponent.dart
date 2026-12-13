@@ -8,6 +8,8 @@ import '../utils/constant.dart';
 
 bool _mobileAdsInitialized = false;
 bool _umpConsentStarted = false;
+bool _isFullScreenAdShowing = false;
+DateTime? _lastFullScreenAdDismissedAt;
 
 /// Runs Google UMP (GDPR/EEA) consent check and initializes MobileAds SDK once.
 /// Safe to call at app startup: non-blocking with a timeout fallback so startup never hangs.
@@ -60,6 +62,10 @@ Future<void> _initializeMobileAdsOnce() async {
     status.adapterStatuses.forEach((key, value) {
       debugPrint('[AdMob] Adapter $key: ${value.state} (${value.description})');
     });
+    // Preload App Open ad once SDK is initialized for non-premium users
+    if (!authStore.isPremiumUser) {
+      loadAppOpenAd();
+    }
   } catch (e) {
     debugPrint('[AdMob] MobileAds.initialize error: $e');
   }
@@ -94,6 +100,7 @@ Future<void> adShow({bool bypassCooldown = false}) async {
   // Clear global reference immediately so a disposed/in-flight ad can never be shown twice.
   interstitialAd = null;
   _lastInterstitialShownAt = DateTime.now();
+  _isFullScreenAdShowing = true;
 
   adToShow.fullScreenContentCallback = FullScreenContentCallback(
     onAdShowedFullScreenContent: (InterstitialAd ad) {
@@ -101,11 +108,14 @@ Future<void> adShow({bool bypassCooldown = false}) async {
     },
     onAdDismissedFullScreenContent: (InterstitialAd ad) {
       debugPrint('InterstitialAd dismissed; preloading next ad.');
+      _isFullScreenAdShowing = false;
+      _lastFullScreenAdDismissedAt = DateTime.now();
       ad.dispose();
       createInterstitialAd();
     },
     onAdFailedToShowFullScreenContent: (InterstitialAd ad, AdError error) {
       debugPrint('InterstitialAd failed to show: $error');
+      _isFullScreenAdShowing = false;
       ad.dispose();
       createInterstitialAd();
     },
@@ -115,6 +125,7 @@ Future<void> adShow({bool bypassCooldown = false}) async {
     await adToShow.show();
   } catch (e) {
     debugPrint('InterstitialAd.show exception: $e');
+    _isFullScreenAdShowing = false;
     adToShow.dispose();
     createInterstitialAd();
   }
@@ -314,12 +325,16 @@ bool showRewardedAd({required Function onUserEarnedReward}) {
   }
 
   rewardedAd = null;
+  _isFullScreenAdShowing = true;
   adToShow.fullScreenContentCallback = FullScreenContentCallback(
     onAdDismissedFullScreenContent: (RewardedAd ad) {
+      _isFullScreenAdShowing = false;
+      _lastFullScreenAdDismissedAt = DateTime.now();
       ad.dispose();
     },
     onAdFailedToShowFullScreenContent: (RewardedAd ad, AdError error) {
       debugPrint('RewardedAd failed to show: $error');
+      _isFullScreenAdShowing = false;
       ad.dispose();
     },
   );
@@ -328,4 +343,140 @@ bool showRewardedAd({required Function onUserEarnedReward}) {
     onUserEarnedReward();
   });
   return true;
+}
+
+// =============================================================================
+// App Open Ads (foreground resume with strict UX & AdMob policy safeguards)
+// =============================================================================
+AppOpenAd? _appOpenAd;
+bool _isAppOpenLoading = false;
+DateTime? _appOpenLoadedAt;
+DateTime? _lastAppOpenShownAt;
+DateTime? _appBackgroundedAt;
+
+const Duration _appOpenMaxCacheDuration = Duration(hours: 4);
+const int _appOpenMinBackgroundSeconds = 15;
+const int _appOpenCooldownSeconds = 300; // 5 minutes (matches AdMob frequency cap)
+
+String? getAppOpenAdUnitId() {
+  if (kDebugMode) {
+    if (Platform.isIOS) return adMobTestAppOpenIdIos;
+    if (Platform.isAndroid) return adMobTestAppOpenId;
+  }
+  if (Platform.isIOS) return adMobAppOpenIdIos;
+  if (Platform.isAndroid) return adMobAppOpenId;
+  return null;
+}
+
+void onAppBackgrounded() {
+  if (_isFullScreenAdShowing) return;
+  _appBackgroundedAt = DateTime.now();
+}
+
+void loadAppOpenAd() {
+  if (authStore.isPremiumUser) return;
+  if (_appOpenAd != null || _isAppOpenLoading) return;
+
+  final adUnitId = getAppOpenAdUnitId();
+  if (adUnitId == null || adUnitId.isEmpty) return;
+
+  _isAppOpenLoading = true;
+  AppOpenAd.load(
+    adUnitId: adUnitId,
+    request: const AdRequest(),
+    adLoadCallback: AppOpenAdLoadCallback(
+      onAdLoaded: (AppOpenAd ad) {
+        debugPrint('[AdMob] AppOpenAd loaded.');
+        _isAppOpenLoading = false;
+        if (authStore.isPremiumUser) {
+          ad.dispose();
+          return;
+        }
+        _appOpenAd?.dispose();
+        _appOpenAd = ad;
+        _appOpenLoadedAt = DateTime.now();
+      },
+      onAdFailedToLoad: (LoadAdError error) {
+        debugPrint('[AdMob] AppOpenAd failed to load: $error');
+        _isAppOpenLoading = false;
+        _appOpenAd = null;
+        _appOpenLoadedAt = null;
+      },
+    ),
+  );
+}
+
+void showAppOpenAdIfAvailable() {
+  if (authStore.isPremiumUser || !authStore.isLoggedIn) return;
+  if (!_mobileAdsInitialized || _isFullScreenAdShowing) return;
+
+  // Never trigger right after closing an Interstitial / Rewarded / App Open ad
+  if (_lastFullScreenAdDismissedAt != null &&
+      DateTime.now().difference(_lastFullScreenAdDismissedAt!).inSeconds < 5) {
+    return;
+  }
+
+  // Only show after a genuine background return (>= 15s), not quick system overlays/IAP sheets
+  final bgAt = _appBackgroundedAt;
+  _appBackgroundedAt = null;
+  if (bgAt == null ||
+      DateTime.now().difference(bgAt).inSeconds < _appOpenMinBackgroundSeconds) {
+    if (_appOpenAd == null) loadAppOpenAd();
+    return;
+  }
+
+  // Respect 5-minute cooldown
+  if (_lastAppOpenShownAt != null &&
+      DateTime.now().difference(_lastAppOpenShownAt!).inSeconds < _appOpenCooldownSeconds) {
+    return;
+  }
+
+  final adToShow = _appOpenAd;
+  if (adToShow == null) {
+    loadAppOpenAd();
+    return;
+  }
+
+  // Enforce AdMob's 4-hour App Open cache expiration rule
+  if (_appOpenLoadedAt != null &&
+      DateTime.now().difference(_appOpenLoadedAt!) >= _appOpenMaxCacheDuration) {
+    _appOpenAd = null;
+    _appOpenLoadedAt = null;
+    adToShow.dispose();
+    loadAppOpenAd();
+    return;
+  }
+
+  _appOpenAd = null;
+  _appOpenLoadedAt = null;
+  _lastAppOpenShownAt = DateTime.now();
+  _isFullScreenAdShowing = true;
+
+  adToShow.fullScreenContentCallback = FullScreenContentCallback(
+    onAdShowedFullScreenContent: (AppOpenAd ad) {
+      debugPrint('[AdMob] AppOpenAd showed full screen content.');
+    },
+    onAdDismissedFullScreenContent: (AppOpenAd ad) {
+      debugPrint('[AdMob] AppOpenAd dismissed.');
+      _isFullScreenAdShowing = false;
+      _lastFullScreenAdDismissedAt = DateTime.now();
+      ad.dispose();
+      loadAppOpenAd();
+    },
+    onAdFailedToShowFullScreenContent: (AppOpenAd ad, AdError error) {
+      debugPrint('[AdMob] AppOpenAd failed to show: $error');
+      _isFullScreenAdShowing = false;
+      ad.dispose();
+      loadAppOpenAd();
+    },
+  );
+
+  try {
+    adToShow.show();
+  } catch (e) {
+    debugPrint('[AdMob] AppOpenAd.show exception: $e');
+    _isFullScreenAdShowing = false;
+    adToShow.dispose();
+    loadAppOpenAd();
+  }
 }

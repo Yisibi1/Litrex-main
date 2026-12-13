@@ -19,22 +19,26 @@ const adMobBannerId = "ca-app-pub-2970306107465777/7229016697";
 const adMobInterstitialId = "ca-app-pub-2970306107465777/3860617329";
 const adMobNativeId = "ca-app-pub-2970306107465777/4585793055";
 const adMobRewardedId = "ca-app-pub-2970306107465777/7070208369";
+const adMobAppOpenId = "ca-app-pub-2970306107465777/9520338073";
 
 const adMobBannerIdIos = "ca-app-pub-2970306107465777/4298180107";
 const adMobInterstitialIdIos = "ca-app-pub-2970306107465777/7019375502";
 const adMobNativeIdIos = "ca-app-pub-2970306107465777/9290315624";
 const adMobRewardedIdIos = "ca-app-pub-2970306107465777/9070823777";
+const adMobAppOpenIdIos = "ca-app-pub-2970306107465777/5581093068";
 
 // Official Google AdMob Test IDs (used automatically in kDebugMode only)
 const adMobTestBannerId = "ca-app-pub-3940256099942544/6300978111";
 const adMobTestInterstitialId = "ca-app-pub-3940256099942544/1033173712";
 const adMobTestNativeId = "ca-app-pub-3940256099942544/2247696110";
 const adMobTestRewardedId = "ca-app-pub-3940256099942544/5224354917";
+const adMobTestAppOpenId = "ca-app-pub-3940256099942544/9257395921";
 
 const adMobTestBannerIdIos = "ca-app-pub-3940256099942544/2934735716";
 const adMobTestInterstitialIdIos = "ca-app-pub-3940256099942544/4411468910";
 const adMobTestNativeIdIos = "ca-app-pub-3940256099942544/3986624511";
 const adMobTestRewardedIdIos = "ca-app-pub-3940256099942544/1712485313";
+const adMobTestAppOpenIdIos = "ca-app-pub-3940256099942544/5575463023";
 
 const mOneSignalID = 'fa92acd8-f88e-4d26-9077-7836bade6c9b';
 

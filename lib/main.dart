@@ -28,6 +28,7 @@ import 'package:onesignal_flutter/onesignal_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'AppTheme.dart';
+import 'component/AdMobComponent.dart';
 import 'language/AppLocalizations.dart';
 import 'screen/DashboardScreen.dart';
 import 'language/BaseLanguage.dart';
@@ -157,6 +158,10 @@ class _MyAppState extends State<MyApp> {
     _lifecycleListener = AppLifecycleListener(
       onResume: () {
         RetentionService.instance.onAppResumed();
+        showAppOpenAdIfAvailable();
+      },
+      onPause: () {
+        onAppBackgrounded();
       },
       onInactive: () {
         RetentionService.instance.flushPendingProgress();
